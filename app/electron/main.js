@@ -383,16 +383,13 @@ function seasonCacheDir() {
   return path.join(app.getPath('userData'), 'season-cache');
 }
 
-/* ---------------- 内嵌资源窗口（kisssub 等下载站） ----------------
- * yuc.wiki 之外的下载站（kisssub / 蜜柑 / 动漫花园…）大多带人机验证，
- * 服务端抓不到，所以这里内嵌一个真实浏览器窗口让用户自己浏览；
- * 磁链（magnet:）点击时交给系统 BT 客户端，页面里的磁链也能一键回传主窗口。
- */
-let resourceWin = null, resourceQuery = '';
+// 内置浏览器只负责显示网页，下载链接交给系统默认程序。
+let resourceWin = null;
 
 function resourceSearchUrl(title, source) {
   const q = encodeURIComponent(title || '');
   const home = {
+    yuc: 'https://yuc.wiki/',
     mikan: 'https://mikanime.tv/',
     mikanani: 'https://mikanani.me/',
     dmhy: 'https://share.dmhy.org/',
@@ -420,7 +417,6 @@ function openResource(title, source) {
       icon: iconPath(),
       autoHideMenuBar: true,
       webPreferences: {
-        preload: path.join(__dirname, 'resource-preload.js'),
         contextIsolation: true,
         nodeIntegration: false
       }
@@ -433,7 +429,6 @@ function openResource(title, source) {
     resourceWin.webContents.on('will-navigate', (e, u) => { if (external(u)) e.preventDefault(); });
     resourceWin.on('closed', () => { resourceWin = null; });
   }
-  resourceQuery=title||'';
   resourceWin.loadURL(url);
   resourceWin.show();
   return { ok: true, url };
@@ -884,7 +879,6 @@ function registerIpc() {
 
   // 内嵌资源窗口
   ipcMain.handle('resource:open', (e, title, source) => openResource(title, source));
-  ipcMain.on('resource:magnets', (e, payload) => e.sender===resourceWin?.webContents && broadcast('resource:found', null, {list:payload.list,query:resourceQuery}));
 
   // 到点提醒
   ipcMain.handle('notify:setSchedule', (e, payload) => {

@@ -281,13 +281,5 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
     const nodes=[...modal.querySelectorAll('button:enabled,input,select')].filter(n=>n.getClientRects().length)
     if(e.target===nodes[e.shiftKey?0:nodes.length-1]){e.preventDefault();nodes[e.shiftKey?nodes.length-1:0].focus()}
   })
-  function receive(payload){
-    if(!payload?.list?.length)return toast('本页没有磁链')
-    if(!state)open(payload.query||'')
-    else if(payload.query!==input.value.trim()){input.value=payload.query||'';search()}
-    merge(state,payload.list,'手动抓取')
-    if(!state.connection){readLibrary(state);checkQueue(state)}
-    render()
-  }
-  return {open,close,receive,sync}
+  return {open,close,sync}
 }

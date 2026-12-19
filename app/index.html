@@ -459,7 +459,8 @@ textarea.inp{min-height:76px;resize:vertical}
 
     <details class="desk">
       <summary class="side-title" style="cursor:pointer">资源站点</summary>
-      <div class="site-grid"><button class="btn" style="grid-column:1/-1" data-act="findRes">找资源</button>
+      <div class="site-grid"><button class="btn" data-act="findRes">找资源</button>
+        <button class="btn" data-act="siteOpen" data-src="yuc">Yuc 新番表</button>
         <button class="btn" data-act="siteOpen" data-src="kisssub">kisssub</button>
         <button class="btn" data-act="siteOpen" data-src="mikan">蜜柑计划</button>
         <button class="btn" data-act="siteOpen" data-src="dmhy">动漫花园</button>
@@ -787,7 +788,7 @@ function tagColor(t){var h=0;for(var i=0;i<t.length;i++)h=(h*31+t.charCodeAt(i))
 /* ============ 存储 ============ */
 // 桌面版（Electron）走本地文件存储，浏览器版走 localStorage，两者共用同一套界面
 var desktop=(window.desktop&&window.desktop.isDesktop)?window.desktop:null;
-var APP_VER='2.7.1', APP_BY='by 风之语、有心';
+var APP_VER='2.7.2', APP_BY='by 风之语、有心';
 var APP_TAG='v'+APP_VER+' '+APP_BY;
 var tasks=[], settings={theme:'light'};
 // 默认设置（兼容旧数据）
@@ -1745,7 +1746,7 @@ function openUrl(url){
 
 /* ============ 新番表（联网抓取 yuc.wiki） ============
  * 数据源：http://yuc.wiki/YYYYMM/  （MM 只取 01/04/07/10）
- * yuc.wiki 无 https、无 CORS，浏览器直连必被拦：桌面版走主进程代理，网页版可「手动粘贴源码」。
+ * 浏览器直接请求可能受跨域限制：桌面版走主进程代理，网页版可「手动粘贴源码」。
  */
 var SEA_KEY='localtodo.season.v1';
 var SEA_WD=['周日','周一','周二','周三','周四','周五','周六'];
@@ -2734,8 +2735,6 @@ function finishBoot(){
       if(t) openDrawer(t,statusOf(t).date);
     });
     if(desktop.onState) desktop.onState(refreshDesktopState);
-    // 内嵌资源窗口抓到的磁链 → 汇总到「找资源」弹窗
-    if(desktop.onResourceFound)desktop.onResourceFound(resourceSearch.receive);
   }else{
     document.querySelectorAll('.desktop-setting').forEach(function(el){el.classList.add('hidden');});
     document.querySelectorAll('.browser-setting').forEach(function(el){el.classList.remove('hidden');});
@@ -2847,7 +2846,7 @@ document.addEventListener('click',async function(e){
       var kw='';
       if(desktop&&desktop.openResource) desktop.openResource(kw,src);
       else{
-        var homes={mikanani:'https://mikanani.me/',mikan:'https://mikanime.tv/',dmhy:'https://share.dmhy.org/',nyaa:'https://nyaa.si/'};
+        var homes={yuc:'https://yuc.wiki/',mikanani:'https://mikanani.me/',mikan:'https://mikanime.tv/',dmhy:'https://share.dmhy.org/',nyaa:'https://nyaa.si/'};
         openUrl(homes[src]||'https://www.kisssub.org/');
       }
       break;
