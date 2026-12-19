@@ -135,7 +135,7 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
   $('resMore').onclick=()=>load(state,'ag',state.page+1)
   async function checkQueue(s){
     const request=s.queueRequest=Symbol()
-    if(!s.connection)s.connection='正在核对 qB'
+    if(!s.connection)s.connection='正在检查 qB 下载列表…'
     try{
       const rows=await desktop.resourceQueue()
       if(s!==state)return
@@ -151,7 +151,7 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
     const exact=s.local.has(r.hash)?'本地已有':job?job.state+' '+job.percent+'%':s.queue.get(r.hash)
     let other=''
     if(r.ep&&s.g?.eps.has(r.ep))other='本地已有其他版本'
-    else if(r.ep&&(s.active.has(r.ep)||s.queuedEpisodes.has(r.ep)))other='同集已有任务'
+    else if(r.ep&&(s.active.has(r.ep)||s.queuedEpisodes.has(r.ep)))other='qB 里已经有这一集的下载任务'
     const limit=Math.max(s.aired,s.g?.published||0,s.g?.order.at(-1)||0)
     const missing=r.ep>s.done&&!other&&!exact&&(!limit||r.ep<=limit)
     return {exact,other,missing}
@@ -164,7 +164,7 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
     $('resFilters').hidden=!all.length
     box.hidden=!all.length
     $('resCount').textContent=''
-    $('resStatus').textContent=[s.connection,desktop&&s.query&&!s.libraryReady?'本地库待核对':'',...Object.entries(s.sources).map(([k,v])=>k+' '+v)].filter(Boolean).join('  ·  ')
+    $('resStatus').textContent=[s.connection,desktop&&s.query&&!s.libraryReady?'暂时无法确认本地是否已有这集':'',...Object.entries(s.sources).map(([k,v])=>k+' '+v)].filter(Boolean).join('  ·  ')
     if(!all.length){
       box.replaceChildren()
       if(!s.query)$('resStatus').textContent='输入番名或别名搜索，无需订阅'
@@ -209,7 +209,7 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
       const blocked=pending.has(r.hash)||s.connection!=='qB 已连接'||!s.libraryReady
       const menu='releaseMenu'+index++
       return heading+'<article class="res-row'+(exact?' present':'')+'" data-hash="'+r.hash+'"><div><div class="t">'+esc(r.title)+'</div><div class="m">'+(label?'<b>'+esc(label)+'</b>':'')+esc(meta.join(' · '))+'</div></div><div class="a">'+
-        (exact?'':'<button class="btn primary" data-op="add" '+(blocked?'disabled':'')+'>'+(pending.has(r.hash)?'提交中':other?'另行下载':'下载到 qB')+'</button>')+
+        (exact?'':'<button class="btn primary" data-op="add" '+(blocked?'disabled':'')+'>'+(pending.has(r.hash)?'正在添加…':other?'下载其他版本':'用 qB 下载')+'</button>')+
         '<button class="btn ghost" aria-label="更多资源操作" style="anchor-name:--'+menu+'" popovertarget="'+menu+'">•••</button>'+
         '<div class="menu" popover id="'+menu+'" style="position-anchor:--'+menu+'">'+
         (r.href?'<button data-op="link">详情</button>':'')+'<button data-op="copy">复制磁链</button></div></div></article>'
@@ -243,7 +243,7 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
     const {other,exact}=status(r)
     if(exact||pending.has(r.hash))return
     if(other){
-      const ok=await decide('另行下载第 '+r.ep+' 话？',other+'。将向 qB 添加新任务，不删除原文件或任务。请留意同名文件冲突。\n\n'+r.title,'另行下载')
+      const ok=await decide('还要下载第 '+r.ep+' 话的其他版本吗？',other+'。原文件和下载任务都会保留。添加前请确认文件名没有重复。\n\n'+r.title,'下载其他版本')
       if(ok!=='ok'||state!==s||status(r).exact||pending.has(r.hash)||!s.libraryReady||s.connection!=='qB 已连接')return
     }
     pending.add(r.hash)
@@ -258,7 +258,7 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
         library()?.refresh()
       }
       toast(result.status||result.error)
-    }catch{toast('提交失败，请查看 qB 队列')}
+    }catch{toast('无法确认是否添加成功，请先查看 qB 的下载列表。')}
     finally{pending.delete(r.hash);if(state)render()}
   })
   $('resForm').onsubmit=e=>{e.preventDefault();search()}

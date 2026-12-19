@@ -300,7 +300,7 @@ function buildTrayMenu() {
       click: (mi) => setAutostart(mi.checked)
     },
     {
-      label: '番剧放送提醒', type: 'checkbox', checked: !!notifyEnabled,
+      label: '开播提醒', type: 'checkbox', checked: !!notifyEnabled,
       click: (mi) => setNotifyEnabled(mi.checked)
     },
     { type: 'separator' },

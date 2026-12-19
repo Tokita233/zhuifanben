@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>追番本新版 · 番剧更新与观看记录</title>
+<title>追番本</title>
 <style>
 *{box-sizing:border-box}
 html,body{height:100%}
@@ -584,7 +584,7 @@ textarea.inp{min-height:76px;resize:vertical}
       <div id="watchLogList" class="hint"></div>
     </details>
     <details>
-      <summary><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8a6 6 0 0 0 0 8m8-8a6 6 0 0 1 0 8M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14M12 10a2 2 0 1 0 .01 0"/></svg>放送与停更 <small id="airHint"></small></summary>
+      <summary><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 8a6 6 0 0 0 0 8m8-8a6 6 0 0 1 0 8M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14M12 10a2 2 0 1 0 .01 0"/></svg>播出与停更 <small id="airHint"></small></summary>
       <div class="row" style="margin-bottom:8px">
         <span class="mini">开播</span>
         <input type="date" class="inp w-auto" id="fStart" />
@@ -601,7 +601,7 @@ textarea.inp{min-height:76px;resize:vertical}
         <input type="date" class="inp w-auto" id="fPauseFrom" />
         <span class="mini">至</span>
         <input type="date" class="inp w-auto" id="fPauseTo" />
-        <button type="button" class="btn" data-act="pauseWeek" title="从停更开始日期起填满 7 天；未填日期时默认本周一至周日，保存后生效">一键停更一周</button>
+        <button type="button" class="btn" data-act="pauseWeek" title="从所选日期起停更 7 天。没选日期时按本周一到周日计算，保存后生效。">停更一周</button>
 
       </div>
 
@@ -617,7 +617,7 @@ textarea.inp{min-height:76px;resize:vertical}
       <div class="row" style="margin-top:8px">
         <button class="btn" data-act="setToday">今天</button>
         <button class="btn" data-act="setTomorrow">明天</button>
-        <button class="btn" data-act="clearTime">无时间</button>
+        <button class="btn" data-act="clearTime">清除时间</button>
       </div>
     </div>
     <div class="field">
@@ -632,8 +632,8 @@ textarea.inp{min-height:76px;resize:vertical}
         <div class="row">
           <select class="inp w-auto" id="fEndMode">
             <option value="never">永不结束</option>
-            <option value="count">重复 N 次后</option>
-            <option value="until">结束于日期</option>
+            <option value="count">按次数结束</option>
+            <option value="until">按日期结束</option>
           </select>
           <input type="number" class="inp w-auto" id="fEndCount" min="1" style="width:90px;display:none" />
           <input type="date" class="inp w-auto" id="fEndUntil" style="display:none" />
@@ -707,44 +707,44 @@ textarea.inp{min-height:76px;resize:vertical}
     <div class="settings-content">
       <section data-set-panel="general">
         <h3>外观</h3>
-        <div class="setting-row"><div><span>主题</span><p>选择界面的显示风格</p></div><div class="theme-choices segmented" id="themeChoices" role="group" aria-label="主题"><button class="btn" data-theme-choice="light" aria-pressed="false">浅色</button><button class="btn" data-theme-choice="dark" aria-pressed="false">深色</button><button class="btn" data-theme-choice="system" aria-pressed="false">跟随系统</button></div></div>
+        <div class="setting-row"><div><span>主题</span></div><div class="theme-choices segmented" id="themeChoices" role="group" aria-label="主题"><button class="btn" data-theme-choice="light" aria-pressed="false">浅色</button><button class="btn" data-theme-choice="dark" aria-pressed="false">深色</button><button class="btn" data-theme-choice="system" aria-pressed="false">跟随系统</button></div></div>
 <h3>启动</h3>
-        <label class="setting-row desktop-setting"><div><span>开机自动启动</span><p>登录电脑后启动，只显示桌面小组件</p></div><input type="checkbox" class="setting-switch" id="swAuto" /></label>
-<label class="setting-row desktop-setting"><div><span>关闭窗口时最小化到托盘</span><p>取消后，关闭主窗口会退出程序。</p></div><input type="checkbox" class="setting-switch" id="swTray" /></label>
+        <label class="setting-row desktop-setting"><div><span>开机自启</span><p>登录 Windows 后在后台启动，不打开主窗口。</p></div><input type="checkbox" class="setting-switch" id="swAuto" /></label>
+<label class="setting-row desktop-setting"><div><span>关闭窗口后留在托盘</span><p>关闭此选项后，点击 × 会直接退出追番本。</p></div><input type="checkbox" class="setting-switch" id="swTray" /></label>
         <h3>桌面小组件</h3>
         <label class="setting-row desktop-setting"><div><span>显示桌面小组件</span><p>在桌面查看今日更新与观看进度</p></div><input type="checkbox" class="setting-switch" id="swWidget" /></label>
-        <label class="setting-row desktop-setting" data-widget-child><div><span>始终置顶</span><p>显示在其他窗口上方</p></div><input type="checkbox" class="setting-switch" id="swTop" /></label>
-        <div class="setting-row desktop-setting" data-widget-child><div><label for="opacityRange">透明度</label><p>调节小组件背景的不透明程度</p></div><div class="setting-range"><input type="range" id="opacityRange" min="25" max="100" step="1" value="94" /><b id="opacityVal">94%</b></div></div>
-        <p class="hint browser-setting hidden">桌面小组件仅在桌面版可用。</p>
+        <label class="setting-row desktop-setting" data-widget-child><div><span>始终置顶</span></div><input type="checkbox" class="setting-switch" id="swTop" /></label>
+        <div class="setting-row desktop-setting" data-widget-child><div><label for="opacityRange">背景不透明度</label></div><div class="setting-range"><input type="range" id="opacityRange" min="25" max="100" step="1" value="94" /><b id="opacityVal">94%</b></div></div>
+        <p class="hint browser-setting hidden">请在桌面版中设置小组件。</p>
       </section>
       <section class="hidden" data-set-panel="downloads">
-        <h3>本地番剧库</h3><label class="setting-row desktop-setting"><span>番剧目录</span><input class="inp setting-path" id="downloadRoot" type="text" placeholder="D:\Anime" spellcheck="false"></label><label class="setting-row desktop-setting"><span>默认播放器</span><input class="inp setting-path" id="playExe" type="text" placeholder="播放器的 .exe 路径" spellcheck="false"></label><label class="setting-row desktop-setting"><span>qBittorrent Web UI</span><input class="inp setting-path" id="qbAddress" type="text" placeholder="http://127.0.0.1:8080" spellcheck="false"></label><div class="setting-row desktop-setting"><span id="configStatus" class="hint" aria-live="polite">尚未检测</span><div class="setting-actions"><button class="btn" data-act="testDownloadConfig">测试连接</button><button class="btn primary" data-act="saveDownloadConfig">保存路径</button></div></div><h3>自动同步</h3><label class="setting-row desktop-setting"><div><span>自动同步观看进度</span><p>仅读取弹弹play 播放记录</p></div><input type="checkbox" class="setting-switch" id="swWatchSync" /></label><label class="setting-row desktop-setting" id="watchThresholdRow"><span>看完判定</span><div><input class="inp" id="watchThreshold" type="number" min="1" max="100" value="90" aria-label="看完百分比"> %</div></label><label class="setting-row desktop-setting"><div><span>RSS 自动关联</span><p>关闭后不自动关联或新增记录，qB 订阅不变。</p></div><input type="checkbox" class="setting-switch" id="swAutoRss" /></label><p class="hint browser-setting hidden">下载、播放和同步设置仅在桌面版可用。</p></section>
+        <h3>本地番剧库</h3><label class="setting-row desktop-setting"><span>番剧目录</span><input class="inp setting-path" id="downloadRoot" type="text" placeholder="D:\Anime" spellcheck="false"></label><label class="setting-row desktop-setting"><span>默认播放器</span><input class="inp setting-path" id="playExe" type="text" placeholder="播放器的 .exe 路径" spellcheck="false"></label><label class="setting-row desktop-setting"><span>qBittorrent Web UI</span><input class="inp setting-path" id="qbAddress" type="text" placeholder="http://127.0.0.1:8080" spellcheck="false"></label><div class="setting-row desktop-setting"><span id="configStatus" class="hint" aria-live="polite">尚未检测</span><div class="setting-actions"><button class="btn" data-act="testDownloadConfig">测试连接</button><button class="btn primary" data-act="saveDownloadConfig">保存路径</button></div></div><h3>自动同步</h3><label class="setting-row desktop-setting"><div><span>自动同步观看进度</span><p>根据弹弹play 的播放记录，按顺序标记看完的集数。</p></div><input type="checkbox" class="setting-switch" id="swWatchSync" /></label><label class="setting-row desktop-setting" id="watchThresholdRow"><span>看完一集所需的播放进度</span><div><input class="inp" id="watchThreshold" type="number" min="1" max="100" value="90" aria-label="看完百分比"> %</div></label><label class="setting-row desktop-setting"><div><span>自动关联 RSS 订阅</span><p>新订阅在 qB 中有了资源后，如果追更库里还没有这部番，就自动添加。</p></div><input type="checkbox" class="setting-switch" id="swAutoRss" /></label><p class="hint browser-setting hidden">下载、播放和同步设置仅在桌面版可用。</p></section>
       <section class="hidden" data-set-panel="notify">
         <h3>通知</h3>
-        <label class="setting-row desktop-setting"><div><span>番剧放送提醒</span></div><input type="checkbox" class="setting-switch" id="swNotify" /></label><label class="setting-row desktop-setting"><div><span>下载完成提醒</span></div><input type="checkbox" class="setting-switch" id="swDownloadNotify" /></label><label class="setting-row desktop-setting"><div><span>RSS 异常提醒</span><p>运行期间新发现的读取失败、漏集、多版本或疑似停更</p></div><input type="checkbox" class="setting-switch" id="swRssNotify" /></label>
-        <label class="setting-row desktop-setting"><div><span>每日更新汇总</span><p>每天提醒一次当天更新的番剧</p></div><input type="checkbox" class="setting-switch" id="swDaily" /></label>
+        <label class="setting-row desktop-setting"><div><span>开播提醒</span></div><input type="checkbox" class="setting-switch" id="swNotify" /></label><label class="setting-row desktop-setting"><div><span>下载完成提醒</span></div><input type="checkbox" class="setting-switch" id="swDownloadNotify" /></label><label class="setting-row desktop-setting"><div><span>RSS 异常提醒</span><p>订阅读取失败、可能漏集、同一集有多个版本或字幕组疑似停更时提醒我。</p></div><input type="checkbox" class="setting-switch" id="swRssNotify" /></label>
+        <label class="setting-row desktop-setting"><div><span>每日更新汇总</span><p>每天发一条通知，列出当天更新的番剧。</p></div><input type="checkbox" class="setting-switch" id="swDaily" /></label>
         <div class="setting-row desktop-setting" id="dailyTimeRow"><div><label for="dailyTime">汇总时间</label></div><input type="time" class="inp w-auto" id="dailyTime" /></div>
         <h3>时间显示</h3>
-        <label class="setting-row"><div><span>换算为本地时间</span><p>将日本放送时间转换为电脑所在时区</p></div><input type="checkbox" class="setting-switch" id="swTz" /></label>
+        <label class="setting-row"><div><span>按本地时间显示</span></div><input type="checkbox" class="setting-switch" id="swTz" /></label>
         <div class="hint" id="tzHint"></div>
         <p class="hint browser-setting hidden">系统通知仅在桌面版可用。</p>
       </section>
       <section class="hidden" data-set-panel="data">
         <h3>番剧资料</h3>
-        <div class="setting-row desktop-setting"><div><span>补全番剧资料</span><p>联网查找缺失的封面、开播日和总话数，保留已有内容</p></div><button class="btn" data-act="enrichAll">补全资料</button></div>
+        <div class="setting-row desktop-setting"><div><span>补齐番剧资料</span><p>只查找缺少的封面、开播日期和总话数。</p></div><button class="btn" data-act="enrichAll">补齐资料</button></div>
         <h3>备份与迁移</h3>
-        <div class="setting-row"><div><span>导出备份</span><p>含追番记录、通知、小组件和本地库偏好</p></div><button class="btn" data-act="export">导出 JSON</button></div>
-        <div class="setting-row"><div><span>导入备份</span><p>导入时保留本机的番剧目录、播放器和 qB 地址</p></div><button class="btn" data-act="import">选择文件</button></div>
-        <div class="setting-row desktop-setting"><div><span>自动备份</span><p id="backupStamp">尚未读取备份</p></div><div class="setting-actions"><button class="btn" data-act="makeBackup">立即备份</button><button class="btn" data-act="manageBackups">查看与恢复</button></div></div>
+        <div class="setting-row"><div><span>导出备份</span><p>包含追番记录、通知和小组件设置，以及本地番剧的关联信息。</p></div><button class="btn" data-act="export">导出 JSON</button></div>
+        <div class="setting-row"><div><span>导入备份</span><p>可以合并或覆盖记录。本机的番剧目录、播放器和 qB 地址不会变。</p></div><button class="btn" data-act="import">选择文件</button></div>
+        <div class="setting-row desktop-setting"><div><span>自动备份</span><p id="backupStamp">正在查找备份…</p></div><div class="setting-actions"><button class="btn" data-act="makeBackup">立即备份</button><button class="btn" data-act="manageBackups">查看与恢复</button></div></div>
         <div class="backup-list hidden" id="backupList" aria-live="polite"></div>
         <h3>数据文件</h3>
         <div class="setting-row desktop-setting"><div><span>数据文件夹</span></div><button class="btn" data-act="openData">打开文件夹</button></div>
-        <details class="settings-danger"><summary>清空记录</summary><p class="hint">操作前自动保留当前数据备份。</p><div class="setting-row"><div><span>清空追番记录</span><p>删除所有番剧与观看记录</p></div><button class="btn danger" data-act="clear">清空</button></div></details>
+        <details class="settings-danger"><summary>清空记录</summary><p class="hint">清空前会自动备份。</p><div class="setting-row"><div><span>清空追番记录</span><p>删除追番记录和观看历史，保留本地视频。</p></div><button class="btn danger" data-act="clear">清空</button></div></details>
       </section>
       <section class="hidden" data-set-panel="about">
-        <div class="settings-about"><span class="logo">番</span><h2>追番本</h2><p>番剧更新与观看记录</p><div class="hint" id="aboutVersion"></div></div>
-        <div class="setting-row desktop-setting"><span>资源搜索</span><button class="btn" data-act="resCheck">检查连通性</button></div><div id="resSources"></div>
-<h3>诊断</h3><div class="setting-row desktop-setting"><span>运行环境</span><button class="btn" data-act="runDiagnostics">运行检查</button></div><div id="diagnosticResult" class="hint" aria-live="polite"></div><div class="setting-row desktop-setting"><span>运行日志</span><button class="btn" data-act="openLogs">查看日志</button></div>
+        <div class="settings-about"><span class="logo">番</span><h2>追番本</h2><div class="hint" id="aboutVersion"></div></div>
+        <div class="setting-row desktop-setting"><span>资源站点</span><button class="btn" data-act="resCheck">测试连接</button></div><div id="resSources"></div>
+<div class="setting-row desktop-setting"><span>系统信息</span><button class="btn" data-act="runDiagnostics">查看详情</button></div><div id="diagnosticResult" class="hint" aria-live="polite"></div><div class="setting-row desktop-setting"><span>运行日志</span><button class="btn" data-act="openLogs">查看日志</button></div>
       </section>
     </div>
   </div>
@@ -787,7 +787,7 @@ function tagColor(t){var h=0;for(var i=0;i<t.length;i++)h=(h*31+t.charCodeAt(i))
 /* ============ 存储 ============ */
 // 桌面版（Electron）走本地文件存储，浏览器版走 localStorage，两者共用同一套界面
 var desktop=(window.desktop&&window.desktop.isDesktop)?window.desktop:null;
-var APP_VER='2.7.0', APP_BY='by 风之语、有心';
+var APP_VER='2.7.1', APP_BY='by 风之语、有心';
 var APP_TAG='v'+APP_VER+' '+APP_BY;
 var tasks=[], settings={theme:'light'};
 // 默认设置（兼容旧数据）
@@ -809,12 +809,6 @@ function dispTime(s){
   var total=(+m[1])*60+(+m[2])-tzShiftMin();
   total=((total%1440)+1440)%1440;
   return pad(Math.floor(total/60))+':'+pad(total%60);
-}
-function tzLabel(){
-  if(!settings.tzConvert) return '';
-  var d=tzShiftMin();
-  if(!d) return '';
-  return (d>0?'本地 -':'本地 +')+ (Math.abs(d)/60) +'h';
 }
 var storeOK=true, pendingReload=false;
 try{ localStorage.setItem('__t','1'); localStorage.removeItem('__t'); }catch(e){ storeOK=false; }
@@ -930,7 +924,7 @@ function progPercent(t){
 }
 
 /* ---- 开播日 → 按更新节奏推算更新进度 ---- */
-// 新番表里的开播日是 '10/5' 这种没有年份的写法，用所在季度补全年份
+// 新番表里的开播日是 '10/5' 这种没有年份的写法，用所在季度补齐年份
 function premiereToDate(prem, quarter){
   var m=/(\d{1,2})\s*\/\s*(\d{1,2})/.exec(prem||'');
   if(!m) return '';
@@ -1124,7 +1118,7 @@ function nthWeekday(y,m,wd,ord){
 function occurrencesInRange(t,from,to){
   var r=t.repeat||{type:'none'}, out=[], start=t.date;
   if(!isRep(t)){ return (start>=from&&start<=to)?[start]:[]; }
-  // 兜底：番剧已放送完的，最后一话之后不再产生日期（不依赖状态是否被标为已看完）
+  // 兜底：番剧已播完的，最后一话之后不再产生日期（不依赖状态是否被标为已看完）
   if(isAnimeRecord(t)){
     var _end=mediaLastAirDate(t);
     if(_end&&_end<to) to=_end;
@@ -1514,7 +1508,7 @@ function renderCards(){
       var m=mediaOf(t), lf=airLeft(t);
       var cover=posterContent(t.title,m.cover);
       var id=esc(t.id), title=esc(t.title||'(未命名)'), watching=m.status==='watching';
-      var schedule=!watching?'':airingFinished(t)?'已放送完':
+      var schedule=!watching?'':airingFinished(t)?'已播完':
         m.pauseFrom&&m.pauseTo&&m.pauseFrom<=todayStr()&&todayStr()<=m.pauseTo?'停更至 '+esc(m.pauseTo.slice(5)):(nextUpdateText(t)||esc(cadenceText(m)));
       var actions=shelf?shelf.buttons(t):'';
       var menu='libMenu'+index;
@@ -1545,7 +1539,7 @@ function renderCards(){
   $('libBody').innerHTML=lh;
 }
 
-/* ---- 订阅后自动补全「共 N 话」（后台串行，避免打爆接口） ---- */
+/* ---- 订阅后自动补齐「共 N 话」（后台串行，避免打爆接口） ---- */
 function needsDetails(m){ return !m.startDate||!m.cover||!(m.total>0); }
 function fillDetails(t,r){
   if(!r?.ok||findAnime(t.id)!==t) return false;
@@ -1580,7 +1574,7 @@ function runEnrichQueue(){
       enrichRunning=false;
       if(enrichDoneCount){
         save(); render();
-        toast('已自动补全 '+enrichDoneCount+' 部番剧的资料');
+        toast('已自动补齐 '+enrichDoneCount+' 部番剧的资料');
         enrichDoneCount=0;
       }
       return;
@@ -2217,11 +2211,11 @@ var resourceSearch=createResourceSearch({$,desktop,decide,library:()=>shelf,medi
 function closeResModal(){resourceSearch.close()}
 function checkSources(){
   var box=$('resSources');
-  if(!desktop||!desktop.checkSources){ if(box) box.innerHTML='<div class="hint">连通性检查需要桌面版。</div>'; return; }
-  if(box) box.innerHTML='<div class="hint">正在检测各数据源…</div>';
+  if(!desktop||!desktop.checkSources){ if(box) box.innerHTML='<div class="hint">请在桌面版中测试连接。</div>'; return; }
+  if(box) box.innerHTML='<div class="hint">正在连接资源站点…</div>';
   desktop.checkSources().then(function(r){
     if(!box) return;
-    var h='<div class="hint" style="margin-bottom:6px">当前网络：'+(r&&r.proxy?('走代理 '+esc(r.proxy)):'直连')+'</div>';
+    var h='<div class="hint" style="margin-bottom:6px">当前网络：'+(r&&r.proxy?('使用代理 '+esc(r.proxy)):'直连')+'</div>';
     (r&&r.list||[]).forEach(function(x){
       h+='<div class="src-row"><span class="dot'+(x.ok?' ok':' bad')+'"></span>'+
          '<b>'+esc(x.name)+'</b><span class="hint">'+esc(String(x.info||'').slice(0,40))+'</span></div>';
@@ -2236,11 +2230,11 @@ function fmtSize(n){
   while(n>=1024&&i<u.length-1){ n/=1024; i++; }
   return (n>=100?Math.round(n):n.toFixed(n<10?2:1))+u[i];
 }
-/* ============ A2：用 Anime Garden 补全资料（交叉校验开播日） ============ */
+/* ============ A2：用 Anime Garden 补齐资料（交叉校验开播日） ============ */
 function enrichOne(id){
   var t=findAnime(id); if(!t) return;
-  if(!desktop||!desktop.enrichTitle){ toast('联网补全需要桌面版'); return; }
-  toast('正在补全《'+(t.title||'')+'》…');
+  if(!desktop||!desktop.enrichTitle){ toast('请在桌面版中补齐番剧资料'); return; }
+  toast('正在补齐《'+(t.title||'')+'》…');
   desktop.enrichTitle(t.title, mediaOf(t).jp||'').then(function(r){
     if(!r||!r.ok){ toast('《'+(t.title||'')+'》没有匹配到条目'+((r&&r.error)?('：'+r.error):'')); return; }
     var m=mediaOf(t), changed=false, add=[];
@@ -2255,11 +2249,11 @@ function enrichOne(id){
     if(r.source&&changed) m.src=r.source;
     t.updatedAt=Date.now();
     save(); render();
-    toast(changed?('已补全《'+t.title+'》'+(add.length?(' · '+add.join(' / ')):'')):'资料已经是最新的了');
-  })['catch'](function(e){ toast('补全失败：'+String((e&&e.message)||e)); });
+    toast(changed?('已补齐《'+t.title+'》'+(add.length?(' · '+add.join(' / ')):'')):'资料已经是最新的了');
+  })['catch'](function(e){ toast('补齐失败：'+String((e&&e.message)||e)); });
 }
 async function enrichAll(){
-  if(!desktop?.enrichTitle){ toast('联网补全需要桌面版'); return; }
+  if(!desktop?.enrichTitle){ toast('请在桌面版中补齐番剧资料'); return; }
   const button=document.querySelector('[data-act="enrichAll"]');
   if(button.disabled) return;
   const list=mediaTasks().filter(t=>needsDetails(mediaOf(t)));
@@ -2269,7 +2263,7 @@ async function enrichAll(){
   try{
     for(const [i,t] of list.entries()){
       if(i) await new Promise(resolve=>setTimeout(resolve,180));
-      button.textContent='补全中 '+(i+1)+'/'+list.length;
+      button.textContent='正在查找 '+(i+1)+'/'+list.length;
       if(findAnime(t.id)!==t||!needsDetails(t.media)) continue;
       const name=t.title;
       const result=await desktop.enrichTitle(name,t.media.jp||'').catch(()=>null);
@@ -2279,7 +2273,7 @@ async function enrichAll(){
     toast(done?'已补充 '+done+' 部番剧的资料':'未找到可补充的资料');
   }finally{
     button.disabled=false;
-    button.textContent='补全资料';
+    button.textContent='补齐资料';
   }
 }
 
@@ -2339,7 +2333,7 @@ function openDrawer(t,d){
 }
 function updateDrawerHints(){
   $('infoHint').textContent=+$('fRating').value?$('fRating').value+' 分':$('fUrl').value?'已添加平台链接':'评分与链接';
-  $('airHint').textContent=[$('fWeeks').selectedOptions[0]?.textContent,$('fPauseFrom').value&&$('fPauseTo').value?'已设停更':''].filter(Boolean).join(' · ');
+  $('airHint').textContent=[$('fWeeks').selectedOptions[0]?.textContent,$('fPauseFrom').value&&$('fPauseTo').value?'已安排停更':''].filter(Boolean).join(' · ');
   $('dateHint').textContent=[$('fDate').value,$('fTime').value,$('fRepType').selectedOptions[0].textContent].filter(Boolean).join(' · ');
   $('notesHint').textContent=$('fTags').value||($('fNotes').value?'已添加备注':'');
 }
@@ -2404,7 +2398,7 @@ function ivRow(a,b){
 }
 function updateSummary(){
   var r=readRepeat();
-  $('repSummary').textContent = r.type==='none'?'':'将按规则生成：'+repText(r);
+  $('repSummary').textContent = r.type==='none'?'':'更新安排：'+repText(r);
 }
 function readRepeat(){
   var type=$('fRepType').value, r={type:type,interval:1,weekdays:[],monthMode:'day',monthDay:1,ordinal:1,weekday:1,
@@ -2455,7 +2449,7 @@ function saveTask(){
     }
     // 用户手动把循环设成「无」→ 打标记，之后不再自动补周更
     m.noRepeat=!(t.repeat&&t.repeat.type==='weekly');
-    // 改了开播日 / 总话数 / 节奏后，重算「已放送完」的自动截止点
+    // 改了开播日 / 总话数 / 节奏后，重算「已播完」的自动截止点
     if(t.repeat&&t.repeat.type==='weekly'&&m.status==='watching'){
       var end=mediaLastAirDate(t);
       if(end&&todayStr()>end){ t.repeat.endMode='until'; t.repeat.until=end; t.repeat._autoClosed=true; }
@@ -2469,7 +2463,7 @@ function saveTask(){
   // 提示循环规则生成的次数
   if(t.repeat.type!=='none'){
     var occ=occurrencesInRange(t,t.date,addDays(t.date,365));
-    if(!occ.length) toast('注意：当前规则在一年内没有生成任何日期，请检查设置');
+    if(!occ.length) toast('从所选日期起一年内都没有更新，请检查重复设置。');
   }
 }
 
@@ -2633,10 +2627,9 @@ function applySettingsUI(){
   $('watchThresholdRow').hidden=!watchSync();
   var tz=$('swTz'); if(tz) tz.checked=settings.tzConvert!==false;
   var th=$('tzHint');
-  if(th) th.innerHTML='时间来源 yuc.wiki，标注的是<b>日本放送时间</b>。'+
-    (settings.tzConvert!==false
-      ? ('当前按本地时区换算显示'+(tzLabel()?('（'+tzLabel()+'）'):'（本地与日本同时区，无偏移）')+'。')
-      : '当前按日本时间原样显示。');
+  if(th) th.textContent=settings.tzConvert!==false
+    ? '播出时间会随电脑的时区自动调整。'
+    : '当前显示的是日本时间。';
 }
 function watchRatio(){
   const x=settings.watchPercent;
@@ -2719,7 +2712,7 @@ function syncFeeds(feeds,linked){
   if(baseline||before!==seen.size){
     settings.rssSeen=[...seen]
     save()
-    if(added.length)toast('已从 qB 关联 '+added.length+' 部新番')
+    if(added.length)toast('已根据 qB 订阅添加 '+added.length+' 部新番')
   }
   return added
 }
@@ -2935,7 +2928,7 @@ document.addEventListener('click',async function(e){
       var from=$('fPauseFrom').value||monStart(todayStr());
       $('fPauseFrom').value=from;
       $('fPauseTo').value=addDays(from,6);
-      toast('已填入停更 '+from+' 至 '+$('fPauseTo').value+'，保存后生效');
+      toast('停更时间为 '+from+' 至 '+$('fPauseTo').value+'，保存后生效');
       break;
     }
     case 'setToday': $('fDate').value=todayStr(); break;
@@ -2950,7 +2943,7 @@ document.addEventListener('click',async function(e){
     case 'runDiagnostics':
       if(desktop)try{
         const r=await desktop.diagnostics();
-        $('diagnosticResult').textContent=[r.platform+' '+r.arch,'Electron '+r.electron,'通知'+(r.notifications?'可用':'不可用'),r.dataPath].join(' · ');
+        $('diagnosticResult').textContent=[(r.platform==='win32'?'Windows':r.platform)+' '+r.arch,'Electron '+r.electron,'通知'+(r.notifications?'可用':'不可用'),'数据目录：'+r.dataPath].join(' · ');
       }catch(e){toast('检查失败：'+e.message)}
       break;
     case 'openLogs':
@@ -3026,7 +3019,7 @@ $('swAuto').addEventListener('change',function(){
   var on=this.checked;
   desktop.setAutostart(on).then(function(val){
     refreshDesktopState();
-    toast(val?'已设置开机自动启动（开机后只显示小组件）':'已关闭开机自动启动');
+    toast(val?'登录 Windows 后，追番本会在后台启动':'已关闭开机自启');
   });
 });
 $('swDaily').addEventListener('change',function(){
@@ -3057,7 +3050,7 @@ $('swAutoRss').addEventListener('change',function(){
   settings.autoRss=this.checked; save(); shelf?.refresh(true);
 });
 for(const id of ['downloadRoot','playExe','qbAddress'])$(id).addEventListener('input',()=>{
-  ++downloadStatusSeq; $('configStatus').textContent='尚未保存，可先测试';
+  ++downloadStatusSeq; $('configStatus').textContent='路径已修改，尚未保存';
 });
 $('swNotify').addEventListener('change',function(){
   if(!desktop||!desktop.setNotifyEnabled) return;

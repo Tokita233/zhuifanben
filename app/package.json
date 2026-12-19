@@ -1,8 +1,8 @@
 {
   "name": "local-todo-library",
   "productName": "追番本新版",
-  "version": "2.7.0",
-  "description": "追番本：番剧更新与观看记录，季番表联网抓取、磁链搜索与下载、到点提醒、桌面小组件",
+  "version": "2.7.1",
+  "description": "查看新番排期，跟踪下载和观看进度。",
   "main": "electron/main.js",
   "author": "风之语、有心",
   "license": "MIT",

@@ -32,7 +32,7 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
   panel.setAttribute('aria-label','本地番剧库')
   panel.innerHTML = '<header><div class="dialog-title"><strong>本地番剧库</strong><span id="connections"></span></div><button class="btn" id="rescan">刷新</button><button class="btn icon ghost" id="shut" aria-label="关闭本地库">✕</button></header>'+
     '<nav><div class="segmented"><button class="chip on">待观看</button><button class="chip">全部番剧</button><button class="chip">订阅与下载</button></div><input class="inp" placeholder="搜索番剧或文件" aria-label="搜索番剧或文件"></nav>'+
-    '<main></main><footer><span>单击播放 · 同步规则可在设置中调整</span></footer>'
+    '<main></main><footer><span>点击文件即可播放。</span></footer>'
   document.body.append(panel)
   const main=panel.querySelector('main'), search=panel.querySelector('input'), status=panel.querySelector('#connections')
   const hint=panel.querySelector('footer span')
@@ -47,7 +47,7 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
   }
   function savePrefs(){
     const entries=Object.keys(localStorage).filter(isPreference)
-    if(!desktop.libraryPrefs(Object.fromEntries(entries.map(k=>[k,localStorage.getItem(k)]))))toast('本地库偏好备份失败')
+    if(!desktop.libraryPrefs(Object.fromEntries(entries.map(k=>[k,localStorage.getItem(k)]))))toast('未能备份本地库设置')
   }
   const chosen=new Map(),idleSince=new Map()
   let defaults=new Map()
@@ -255,7 +255,7 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
     const q=search.value.trim().toLowerCase()
     const matches=name=>name.toLowerCase().includes(q)
     const active=jobs.filter(j=>matches(j.title)||matches(j.name)).map(j=>'<article><b>'+esc(j.title)+(j.ep>0?' · 第 '+j.ep+' 话':'')+'</b><p>'+esc(j.state)+' · '+j.percent+'% · '+j.speed+' KiB/s</p><progress max="100" value="'+j.percent+'"></progress>'+
-      (j.stalled?'<p class="warning">已连续 15 分钟无速度，请检查 qB 连接和做种情况。</p>'+findButton(j.title,j.ep,'找其他版本',true):'')+'</article>').join('')
+      (j.stalled?'<p class="warning">已连续 15 分钟没有下载进度，请在 qB 中检查连接和种子状态。</p>'+findButton(j.title,j.ep,'找其他版本',true):'')+'</article>').join('')
     displayed=[]
     const feeds=(data.feeds||[]).filter(f=>matches(f.name)||matches(feedTasks.get(f.uid)?.title||'')).map(feed=>{
       const row=review(feed)
@@ -273,7 +273,7 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
     return '<h3>下载任务 · '+jobs.length+'</h3>'+(active||(data.online?(q?'没有匹配的任务':'没有进行中的下载'):'qB 未连接，无法确认下载状态'))+
       (unlinked.length?'<h3>在追但未关联 RSS</h3><article>'+unlinked.map(t=>findButton(t.title,0,t.title+' · 找资源')).join('')+'</article>':'')+
       '<h3 class="rss-heading">RSS 订阅 · '+(data.feeds?.length??'未连接')+
-      (displayed.some(row=>row.pending)?' <button class="btn" data-review="all">'+(q?'将筛选结果标为已核对':'全部标为已核对')+'</button>':'')+'</h3>'+feeds
+      (displayed.some(row=>row.pending)?' <button class="btn" data-review="all">'+(q?'标记当前结果为已核对':'全部标为已核对')+'</button>':'')+'</h3>'+feeds
   }
   function episodeLabel(g,n){
     if(Number.isInteger(n))return '第 '+n+' 话'
@@ -315,12 +315,12 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
         '<div class="episodes">'+g.order.map(ep=>button(ep,ep+(g.eps.get(ep).length>1?' ·'+g.eps.get(ep).length:''))).join('')+'</div>'+
         (g.extras.length?'<div class="episodes extras"><small>番外 / 其他</small>'+g.extras.map((ep,idx)=>button(ep,g.eps.get(ep)[0].ep||'文件 '+(idx+1))).join('')+'</div>':'')+
         '<section>'+versions(g,n)+'</section>'+
-        '<details><summary>关联番剧与集数换算</summary>'+[...g.sources].map(s=>{
+        '<details><summary>关联番剧和调整集数</summary>'+[...g.sources].map(s=>{
           const f=data.files.find(x=>x.series===s)
           const offset=bindings.get(s)?.offset??offsetFor(s)
-          return '<div class="bind">'+esc(s)+'<select aria-label="关联追番"><option value="">不关联</option>'+mediaTasks().map(t=>'<option value="'+esc(t.id)+'" '+(t===g.t?'selected':'')+'>'+esc(t.title)+'</option>').join('')+'</select> 文件集数减 <input type="number" aria-label="集数偏移" value="'+offset+'"><button class="btn" data-bind="'+f.index+'">保存</button></div>'
+          return '<div class="bind">'+esc(s)+'<select aria-label="关联追番"><option value="">不关联</option>'+mediaTasks().map(t=>'<option value="'+esc(t.id)+'" '+(t===g.t?'selected':'')+'>'+esc(t.title)+'</option>').join('')+'</select> 文件集数减去 <input type="number" aria-label="集数偏移" value="'+offset+'"><button class="btn" data-bind="'+f.index+'">保存</button></div>'
         }).join('')+'</details></article>'
-    }).join('')||'<p>没有匹配的番剧。可在「全部番剧」中查看文件与关联。</p>'
+    }).join('')||'<p>这里没有匹配的番剧。去「全部番剧」看看本地文件。</p>'
   }
   function versions(g,n){
     const list=g.eps.get(n)
@@ -335,7 +335,7 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
   function show(i,id=''){
     if(data) groupFiles()
     chosen.clear();tab=i;focus=id;panel.classList.toggle('single',!!id);search.value=''
-    if(!panel.open){hint.textContent='单击播放 · 续播位置由弹弹play管理';panel.showModal()}
+    if(!panel.open){hint.textContent='点击文件即可播放，弹弹play 会记住播放位置。';panel.showModal()}
     paint();main.scrollTop=0
   }
   open.classList.remove('hidden')
@@ -415,7 +415,7 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
       if(!Number.isInteger(offset)||Math.abs(offset)>9999){hint.textContent='请输入有效整数';return}
       bindings.set(data.files[d.bind].series,{id:row.querySelector('select').value,offset})
       localStorage.setItem('localBindings',JSON.stringify([...bindings]));savePrefs()
-      focus='';panel.classList.remove('single');render();paint();hint.textContent='已保存关联'
+      focus='';panel.classList.remove('single');render();paint();hint.textContent='已保存番剧关联'
     }
   })
   function advanceProgress(){
@@ -456,7 +456,7 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
     busy=true;scanned=Date.now();if(!data||force)status.textContent='正在扫描…'
     try{
       const updated=await desktop.library(!!force)
-      if(panel.open && panel.querySelector('details[open]')){status.textContent='正在编辑关联';return}
+      if(panel.open && panel.querySelector('details[open]')){status.textContent='正在修改番剧关联';return}
       updated.files.forEach((f,index)=>{f.index=index})
       const changed=scanError||!data||JSON.stringify(data.files)!==JSON.stringify(updated.files)||data.online!==updated.online
       const rssChanged=!data||JSON.stringify(data.feeds)!==JSON.stringify(updated.feeds)
@@ -464,7 +464,7 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
       if(!changed)updated.files=data.files
       const taskChange=jobsChanged&&(!data||updated.downloads.length!==data.downloads.length||updated.downloads.some(j=>!data.downloads.some(x=>x.hash===j.hash&&x.ep===j.ep)))
       data=updated;scanError=false
-      status.textContent=data.files.length+' 个视频 · '+(data.online?'qB 已连接':'qB 离线')+' · '+(data.synced?'弹弹play 已读取':'播放记录暂不可用')
+      status.textContent=data.files.length+' 个视频 · '+(data.online?'qB 已连接':'qB 离线')+' · '+(data.synced?'已读取播放记录':'播放记录暂不可用')
 
       const linked=mediaTasks().length
       linkFeeds()

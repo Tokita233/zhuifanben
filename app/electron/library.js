@@ -172,7 +172,7 @@ async function queue(){
 async function add(magnet){
   const hash=magnetHash(magnet)
   if(!hash)return {error:'磁链无效'}
-  if(submitting.has(hash))return {error:'此任务正在提交'}
+  if(submitting.has(hash))return {error:'正在添加到 qB，请稍等。'}
   submitting.add(hash)
   try{
     const check=()=>qb('torrents/info?hashes='+hash)
@@ -187,13 +187,13 @@ async function add(magnet){
       method:'POST',body:new URLSearchParams({urls:'magnet:?'+link.toString().replace('urn%3Abtih%3A','urn:btih:'),savepath:root,autoTMM:'false'}),
       signal:AbortSignal.timeout(8000),redirect:'error'
     })
-    if(!r.ok||/fail/i.test(await r.text()))return {error:'qB 未接受任务，请检查 Web UI'}
+    if(!r.ok||/fail/i.test(await r.text()))return {error:'添加失败，请检查 qB 的 Web UI 设置。'}
     for(let i=0;i<4;i++){
       if((await check()).length)return {status:'已添加到 qB'}
       await new Promise(resolve=>setTimeout(resolve,400))
     }
-    return {error:'尚未确认添加，请查看 qB 队列'}
-  }catch{return {error:'无法确认任务，请检查 qB 连接和队列'}}
+    return {error:'还没在 qB 里找到这个任务，请先查看下载列表。'}
+  }catch{return {error:'暂时无法确认是否添加成功，请检查 qB 的连接和下载列表。'}}
   finally{submitting.delete(hash)}
 }
 module.exports.queue=queue
