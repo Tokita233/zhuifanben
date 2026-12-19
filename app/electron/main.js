@@ -389,7 +389,6 @@ let resourceWin = null;
 function resourceSearchUrl(title, source) {
   const q = encodeURIComponent(title || '');
   const home = {
-    yuc: 'https://yuc.wiki/',
     mikan: 'https://mikanime.tv/',
     mikanani: 'https://mikanani.me/',
     dmhy: 'https://share.dmhy.org/',
