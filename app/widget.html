@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>今日追番</title>
+<style>
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:transparent;overflow:hidden;font-family:"PingFang SC","Hiragino Sans GB","Noto Sans CJK SC","Microsoft YaHei UI",-apple-system,"Segoe UI",sans-serif;
+  font-size:13px;color:#1a2e28;-webkit-user-select:none;cursor:default}
+:root{
+  --card-alpha:.94;
+  --card:rgba(255,255,255,var(--card-alpha));
+  --bg:#f5faf8;--panel:#ffffff;--soft:#f0f7f4;
+  --line:#d8ece4;--line-s:#c2dfd4;
+  --text:#1a2e28;--text-2:#455a54;--muted:#6b8078;
+  --brand:#0ea5e9;--brand-2:#10b981;--brand-g:linear-gradient(135deg,#0ea5e9,#10b981);
+  --brand-soft:#e6f7fd;--brand-glow:rgba(14,165,233,.22);
+  --danger:#e5484d;--danger-s:#fef2f2;
+  --ok:#10b981;--ok-s:#e6f7f0;--ok-t:#059669;
+  --radius:14px;--radius-sm:10px;--radius-xs:7px;--radius-pill:999px;
+  --shadow:0 1px 3px rgba(16,40,36,.04),0 6px 18px rgba(16,40,36,.06);
+  --tr:.2s cubic-bezier(.4,0,.2,1)
+}
+[data-theme="dark"]{
+  --card:rgba(21,31,28,var(--card-alpha));
+  --bg:#0c1412;--panel:#151f1c;--soft:#1c2a25;
+  --line:#243830;--line-s:#344d44;
+  --text:#e8f0ec;--text-2:#9fb5ac;--muted:#6b8078;
+  --brand:#38bdf8;--brand-2:#34d399;--brand-g:linear-gradient(135deg,#38bdf8,#34d399);
+  --brand-soft:rgba(56,189,248,.12);--brand-glow:rgba(56,189,248,.22);
+  --danger:#f87171;--danger-s:rgba(248,113,113,.12);
+  --ok:#34d399;--ok-s:rgba(52,211,153,.12);--ok-t:#34d399;
+}
+.card{margin:8px;height:calc(100vh - 16px);border-radius:var(--radius);background:var(--card);
+  border:1px solid var(--line);box-shadow:0 14px 36px rgba(16,40,36,.18);
+  display:flex;flex-direction:column;overflow:hidden;backdrop-filter:blur(18px)}
+
+.hd{display:flex;align-items:flex-start;gap:8px;padding:11px 12px 8px;-webkit-app-region:drag}
+.hd .ttl{font-weight:700;font-size:14px;letter-spacing:.3px}
+.hd .sub{font-size:11px;color:var(--muted);margin-top:2px}
+.hd .sp{flex:1}
+.hd .r{display:flex;gap:2px;-webkit-app-region:no-drag}
+.hd button{border:0;background:transparent;color:var(--muted);width:22px;height:22px;border-radius:var(--radius-xs);
+  font-size:12px;line-height:1;padding:0;cursor:pointer;transition:background var(--tr),color var(--tr)}
+.hd button:hover{background:var(--soft);color:var(--text)}
+.hd button.on{color:var(--brand);background:var(--brand-soft)}
+
+.hd{padding-bottom:10px;border-bottom:1px solid var(--line)}
+
+.list{flex:1;overflow-y:auto;padding:7px 8px}
+.list::-webkit-scrollbar{width:6px}
+.list::-webkit-scrollbar-thumb{background:var(--line-s);border-radius:var(--radius-xs)}
+.it{display:flex;align-items:center;gap:9px;padding:8px 7px;border-radius:var(--radius-sm);cursor:default;
+  transition:background var(--tr)}
+.it:hover{background:var(--soft)}
+.it .tm{flex:none;width:40px;font-size:11px;font-weight:700;color:var(--brand);font-variant-numeric:tabular-nums}
+.tx{flex:1;min-width:0;cursor:pointer}
+.t{font-weight:600;line-height:1.35;word-break:break-word}
+.m{font-size:11px;color:var(--muted);margin-top:3px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.m .left{color:var(--brand);font-weight:700}
+.m .ok{color:var(--ok);font-weight:700}
+.m .od{color:var(--danger)}
+.m .rp{color:var(--brand)}
+.empty{color:var(--muted);text-align:center;padding:32px 8px;line-height:1.8;font-size:12px}
+.empty::before{content:'📭';display:block;font-size:28px;margin-bottom:8px;opacity:.5}
+
+.ft{border-top:1px solid var(--line);padding:8px 10px 9px}
+.ft .tom{font-size:11px;color:var(--muted);display:flex;justify-content:space-between}
+.ft .tom b{font-weight:700;color:var(--text)}
+.tip{margin:0 8px 6px;padding:7px 10px;border-radius:var(--radius-sm);background:var(--brand-soft);
+  border:1px solid rgba(14,165,233,.25);color:var(--brand);font-size:11.5px;font-weight:700;display:flex;gap:6px;align-items:center}
+.tip b{font-weight:700}
+.wkline{font-size:11px;color:var(--muted);margin-top:5px;line-height:1.6}
+.wkline i{font-style:normal;color:var(--text);font-weight:700}
+.queue{flex:1;overflow:auto;padding:4px 11px 10px}
+.queue h3{font-size:12px;display:flex;gap:7px;align-items:center;margin:12px 3px 5px}
+.queue h3:before{content:"";background:var(--brand-2);width:7px;height:7px;border-radius:50%}
+.queue h3:nth-of-type(2):before{background:var(--brand)}
+.queue h3:last-of-type:before{background:#e6a244}
+.queue h3 b{margin-left:auto;color:var(--text-2);font-size:11px}
+.queue small{display:block;color:var(--muted);padding:4px}
+.queue-row,.job>div{display:flex;align-items:center;gap:6px;width:100%;text-align:left;font:inherit;font-size:12px}
+.queue-row{padding:6px;border:0;cursor:pointer;background:transparent;color:inherit;border-radius:9px;transition:background var(--tr),transform var(--tr)}
+.queue-row:hover{background:var(--soft);transform:translateY(-1px)}
+.queue-row i{font-style:normal;background:var(--brand-g);color:white;border-radius:50%;text-align:center;width:21px;line-height:21px;font-size:9px}
+.queue-row span,.job span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.queue-row b,.job b{color:var(--text-2);font-size:11px}
+.job{padding:6px}.job progress{width:100%;height:6px;accent-color:var(--brand)}
+.queue .empty{padding:6px;text-align:left}.queue .empty:before{display:none}
+.queue::-webkit-scrollbar{width:5px}.queue::-webkit-scrollbar-thumb{background:var(--line-s);border-radius:6px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}.queue-row:hover{transform:none}}
+
+summary{cursor:pointer;color:var(--text-2);font-size:11px;padding:4px 5px}
+.ft{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:0 8px}
+.ft .wkline{margin:0}
+.ft .wkline[open]{grid-column:1/-1;max-height:85px;overflow:auto}
+.queue h3{margin-top:8px}.queue-row{padding:4px 6px}
+.queue .it{padding:5px 6px;border:none;width:100%;color:inherit;font:inherit;text-align:left;background:none;cursor:pointer}.queue .it:hover{background:var(--soft)}.queue .it .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.queue .it .tm{color:var(--text-2)}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="hd">
+    <div>
+      <div class="ttl">追番本</div>
+      <div class="sub" id="dateLine"></div>
+    </div>
+    <div class="sp"></div>
+    <div class="r">
+      <button data-act="opacity" id="btnOpacity" title="调整透明度">◐</button>
+      <button data-act="top" id="btnTop" title="始终置顶">⇧</button>
+      <button data-act="main" id="btnMain" title="打开主窗口">⤢</button>
+      <button data-act="close" id="btnClose" title="隐藏小组件">✕</button>
+    </div>
+  </div>
+
+  <div class="queue">
+    <h3>待观看<b id="readyCount"></b></h3>
+    <div id="ready"></div>
+    <h3>下载中<b id="jobCount"></b></h3>
+    <div id="jobs"></div>
+    <h3>今日更新<b id="todayCount"></b></h3>
+    <div id="list"></div>
+  </div>
+  <div class="ft">
+    <div class="tom"><span id="tomTxt"></span><span id="ovTxt"></span></div>
+    <details class="wkline"><summary>近期安排</summary><div id="wkTxt"></div></details>
+  </div>
+</div>
+
+<script src="air-count.js"></script>
+<script>
+(function(){
+"use strict";
+var desktop=(window.desktop&&window.desktop.isDesktop)?window.desktop:null;
+var KEY='localtodo.v1', SKEY='localtodo.settings.v1';
+var tasks=[], settings={theme:'light'}, alwaysOnTop=true, opacity=0.94;
+
+// 与主窗口一致的时区换算：yuc.wiki 的时间是日本放送时间(JST)
+function tzShiftMin(){ return 540 + new Date().getTimezoneOffset(); }
+function dispTime(s){
+  if(!s) return '';
+  if(settings.tzConvert===false) return s;
+  var m=/^(\d{1,2}):(\d{2})$/.exec(String(s));
+  if(!m) return s;
+  var total=(+m[1])*60+(+m[2])-tzShiftMin();
+  total=((total%1440)+1440)%1440;
+  return pad(Math.floor(total/60))+':'+pad(total%60);
+}
+var OPACITY_STEPS=[1,0.92,0.84,0.72,0.58];
+
+function applyOpacity(v){
+  opacity=Math.min(1,Math.max(0.25,Number(v)||0.94));
+  document.documentElement.style.setProperty('--card-alpha',String(opacity));
+  var b=document.getElementById('btnOpacity');
+  if(b){
+    b.title='透明度 '+Math.round(opacity*100)+'%（点击切换）';
+    b.classList.toggle('on',opacity<0.99);
+  }
+}
+
+/* ---------- 日期工具 ---------- */
+function pad(n){return String(n).padStart(2,'0');}
+function ymd(d){return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());}
+function parseYmd(s){var a=s.split('-');return new Date(+a[0],+a[1]-1,+a[2]);}
+function todayStr(){return ymd(new Date());}
+function addDays(s,n){var d=parseYmd(s);d.setDate(d.getDate()+n);return ymd(d);}
+var WD=['周日','周一','周二','周三','周四','周五','周六'];
+
+/* ---------- 循环引擎（与主窗口一致） ---------- */
+function isRep(t){return t.repeat&&t.repeat.type&&t.repeat.type!=='none';}
+function isDone(t,d){return isRep(t)?(t.doneDates||[]).indexOf(d)>=0:!!t.done;}
+function nthWeekday(y,m,wd,ord){
+  var d;
+  if(ord===-1){d=new Date(y,m+1,0);while(d.getDay()!==wd)d.setDate(d.getDate()-1);return ymd(d);}
+  d=new Date(y,m,1);while(d.getDay()!==wd)d.setDate(d.getDate()+1);
+  d.setDate(d.getDate()+(ord-1)*7);
+  return d.getMonth()===m?ymd(d):null;
+}
+// 这一部最后一话的播出日（话数未知则返回空）
+function mediaLastAirDate(t){
+  var m=t.media;
+  if(!m||!m.startDate||!(m.total>0)) return '';
+  var step=Math.max(1,m.weeks||1)*7;
+  var d=addDays(m.startDate,(m.total-1)*step);
+  if(m.pauseFrom&&m.pauseTo){
+    var pd=Math.floor((parseYmd(m.pauseTo)-parseYmd(m.pauseFrom))/86400000)+1;
+    if(pd>0) d=addDays(d,pd);
+  }
+  return d;
+}
+function occurrencesInRange(t,from,to){
+  var r=t.repeat||{type:'none'},out=[],start=t.date;
+  if(!isRep(t)){return (start>=from&&start<=to)?[start]:[];}
+  // 番剧已放送完：最后一话之后不再显示（与主窗口同一规则）
+  if(t.kind==='media'){
+    var _end=mediaLastAirDate(t);
+    if(_end&&_end<to) to=_end;
+    if(to<from) return [];
+  }
+  var until=(r.endMode==='until'&&r.until)?r.until:null;
+  var limit=(until&&until<to)?until:to;
+  var iv=Math.max(1,r.interval||1),n=0;
+  var stop=(r.endMode==='count'&&r.count>0)?r.count:Infinity;
+  function take(ds){
+    if(ds<start)return false;
+    if(until&&ds>until)return true;
+    if(isPausedAirDate(t,ds)) return false;
+    n++;if(n>stop)return true;
+    if(ds>=from&&ds<=to)out.push(ds);
+    return false;
+  }
+  var guard=0,cur,ds,i,wds,ws,next;
+  if(r.type==='daily'||r.type==='weekday'){
+    cur=start;
+    while(cur<=limit&&guard++<8000){
+      if(r.type==='weekday'){var w=parseYmd(cur).getDay();if(w>=1&&w<=5&&take(cur))break;}
+      else if(take(cur))break;
+      cur=addDays(cur,iv);
+    }
+    return out;
+  }
+  if(r.type==='weekly'){
+    wds=(r.weekdays&&r.weekdays.length)?r.weekdays.slice().sort(function(a,b){return (a+6)%7-(b+6)%7;}):[parseYmd(start).getDay()];
+    ws=(function(s){var d=parseYmd(s);d.setDate(d.getDate()-((d.getDay()+6)%7));return ymd(d);})(start);
+    while(guard++<3000){
+      for(i=0;i<wds.length;i++){
+        ds=addDays(ws,(wds[i]+6)%7);
+        if(ds<start||ds>limit)continue;
+        if(take(ds))return out;
+      }
+      next=addDays(ws,7*iv);
+      if(next>limit)break;
+      ws=next;
+    }
+    return out;
+  }
+  if(r.type==='monthly'){
+    var sd=parseYmd(start),y=sd.getFullYear(),m=sd.getMonth();
+    while(guard++<2000){
+      if(r.monthMode==='weekday'){ds=nthWeekday(y,m,r.weekday,r.ordinal||1);}
+      else{ds=ymd(new Date(y,m,Math.min(r.monthDay||sd.getDate(),daysInMonth(y,m))));}
+      if(ds&&ds>=start){ if(ds>limit)break; if(take(ds))break; }
+      m+=iv;y+=Math.floor(m/12);m=((m%12)+12)%12;
+      if(new Date(y,m,1)>parseYmd(limit))break;
+    }
+    return out;
+  }
+  if(r.type==='yearly'){
+    var sy=parseYmd(start),yy=sy.getFullYear();
+    while(guard++<400){
+      ds=ymd(new Date(yy,sy.getMonth(),Math.min(sy.getDate(),daysInMonth(yy,sy.getMonth()))));
+      if(ds>=start){ if(ds>limit)break; if(take(ds))break; }
+      yy+=iv;
+      if(yy>parseYmd(limit).getFullYear()+1)break;
+    }
+    return out;
+  }
+  return out;
+}
+function daysInMonth(y,m){return new Date(y,m+1,0).getDate();}
+function repText(r){
+  if(!r||!r.type||r.type==='none')return '';
+  var iv=r.interval||1;
+  if(r.type==='daily')return iv===1?'每天':'每'+iv+'天';
+  if(r.type==='weekday')return '工作日';
+  if(r.type==='weekly')return iv===1?'每周':'每'+iv+'周';
+  if(r.type==='monthly')return iv===1?'每月':'每'+iv+'月';
+  if(r.type==='yearly')return iv===1?'每年':'每'+iv+'年';
+  return '';
+}
+
+/* ---------- 数据 ---------- */
+function loadData(cb){
+  if(desktop){
+    desktop.load().then(function(d){
+      tasks=(d&&Array.isArray(d.tasks))?d.tasks:[];
+      settings=(d&&d.settings)||settings;
+      cb();
+    })['catch'](function(){ tasks=[]; cb(); });
+  }else{
+    try{
+      var raw=localStorage.getItem(KEY);
+      tasks=raw?JSON.parse(raw):[];
+      var s=localStorage.getItem(SKEY);
+      settings=s?JSON.parse(s):settings;
+    }catch(e){ tasks=[]; }
+    cb();
+  }
+}
+/* ---------- 视图 ---------- */
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){
+  return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+
+// 开播日 + 每周一话 → 已经更新到第几话
+function airedCount(t){ return countAiredEpisodes(t,settings.tzConvert); }
+
+function scheduledItems(today){
+  const items=[]
+  for(const t of tasks){
+    if(!onAnimeSchedule(t)||t.media?.feedUid&&!t.time&&!isRep(t))continue
+    const [hour,min]=(t.time||'0:0').split(':').map(Number)
+    const shift=t.time&&settings.tzConvert!==false?Math.floor((hour*60+min-tzShiftMin())/1440):0
+    const date=addDays(today,-shift-(t.media?.airDayOffset===1?1:0))
+    if(occurrencesInRange(t,date,date).length)items.push({t,date})
+  }
+  return items.sort((a,b)=>(dispTime(a.t.time)||'99:99').localeCompare(dispTime(b.t.time)||'99:99'))
+}
+
+let library={ready:[],jobs:[],online:false}
+function displayQueue(){
+  const ready=library.ready, jobs=library.jobs
+  const row=(item,i)=>'<button class="queue-row" data-file="'+i+'" title="'+esc(item.title)+'"><span>'+esc(item.title)+'</span><b>第 '+item.ep+' 话</b><i>▶</i></button>'
+  const job=j=>'<div class="job"><div><span title="'+esc(j.title)+'">'+esc(j.title)+(j.ep>0?' · '+j.ep+' 话':'')+'</span><b>'+esc(j.state)+' '+j.percent+'%</b></div><progress max="100" value="'+j.percent+'"></progress></div>'
+  document.getElementById('readyCount').textContent=ready.length
+  document.getElementById('jobCount').textContent=library.online?jobs.length:'离线'
+  const pane=document.getElementById('ready')
+  const html=ready.slice(0,3).map(row).join('')+(ready.length>3?'<details><summary>还有 '+(ready.length-3)+' 部待看</summary>'+ready.slice(3).map((x,i)=>row(x,i+3)).join('')+'</details>':'')||'<small>暂无可播放的新集</small>'
+  if(pane.dataset.key!==JSON.stringify(ready.map(x=>[x.title,x.ep]))){
+    const expanded=pane.querySelector('details')?.open
+    pane.innerHTML=html
+    pane.dataset.key=JSON.stringify(ready.map(x=>[x.title,x.ep]))
+    if(expanded&&pane.querySelector('details'))pane.querySelector('details').open=true
+  }
+  const list=document.getElementById('jobs')
+  const content=jobs.map(job).join('')||'<small>'+(library.online?'当前没有下载':'无法确认下载状态')+'</small>'
+  if(list.dataset.rendered!==content){list.innerHTML=content;list.dataset.rendered=content}
+}
+document.getElementById('ready').addEventListener('click',async e=>{
+  const btn=e.target.closest('[data-file]')
+  if(!btn)return
+  const item=library.ready[btn.dataset.file]
+  if(!item||!library.online&&!confirm('qB 离线，无法确认下载已完成。继续播放？'))return
+  try{await desktop.playLocal(item.file)}catch{btn.title='播放失败，请刷新本地库';btn.querySelector('i').textContent='!'}
+})
+
+function render(){
+  var ds=todayStr(),d=parseYmd(ds);
+  document.documentElement.setAttribute('data-theme',settings.theme==='system'?(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):(settings.theme==='dark'?'dark':'light'));
+  document.getElementById('dateLine').textContent=(d.getMonth()+1)+' 月 '+d.getDate()+' 日 · '+WD[d.getDay()];
+
+  const items=scheduledItems(ds)
+  document.getElementById('list').innerHTML=items.map(({t})=>
+    '<button class="it" data-id="'+esc(t.id)+'" title="'+esc(t.title)+'">'+
+    '<span class="tm">'+esc(dispTime(t.time)||'--:--')+'</span><span class="tx t">'+esc(t.title||'(未命名)')+'</span></button>'
+  ).join('')||'<div class="empty">今天没有更新</div>'
+  const tom=scheduledItems(addDays(ds,1)).length
+  document.getElementById('tomTxt').innerHTML=tom?'明天 <b>'+tom+'</b> 部更新':'明天暂无更新';
+  document.getElementById('todayCount').textContent=items.length;
+  // 本周还要追什么（未来 7 天，最多 3 条）
+  var up=[];
+  for(var i=1;i<=7&&up.length<3;i++){
+    for(const {t} of scheduledItems(addDays(ds,i))){
+      if(up.length>=3)break
+      up.push((i===1?'明天':(i+' 天后'))+' '+t.title)
+    }
+  }
+  document.getElementById('wkTxt').innerHTML = up.length
+    ? ('接下来：'+up.map(function(s){ return '<i>'+esc(s)+'</i>'; }).join(' · '))
+    : '接下来 7 天没有安排';
+
+  // 置顶按钮状态
+  document.getElementById('btnTop').classList.toggle('on',!!alwaysOnTop);
+  document.getElementById('btnClose').style.display=desktop?'':'none';
+  document.getElementById('btnMain').title=desktop?'打开主窗口':'打开网页版';
+}
+
+/* ---------- 交互 ---------- */
+document.getElementById('list').addEventListener('click',function(e){
+  var it=e.target.closest('.it'); if(!it) return;
+  var id=it.getAttribute('data-id');
+  // 小组件只做展示与跳转：看没看、追到第几话都在主窗口里维护
+  if(desktop&&desktop.openTask) desktop.openTask(id);
+  else window.open('index.html','_blank');
+});
+
+document.querySelector('.hd .r').addEventListener('click',function(e){
+  var b=e.target.closest('button'); if(!b) return;
+  var act=b.getAttribute('data-act');
+  if(act==='close'){ if(desktop) desktop.hideWidget(); }
+  else if(act==='main'){ if(desktop) desktop.openMain(); else window.open('index.html','_blank'); }
+  else if(act==='top'){
+    alwaysOnTop=!alwaysOnTop;
+    if(desktop&&desktop.setWidgetTop) desktop.setWidgetTop(alwaysOnTop);
+    render();
+  }
+  else if(act==='opacity'){
+    // 循环切换几档透明度（更精细的调节在主窗口侧栏）
+    var i=OPACITY_STEPS.indexOf(opacity);
+    var next=OPACITY_STEPS[(i+1+OPACITY_STEPS.length)%OPACITY_STEPS.length];
+    if(i<0) next=OPACITY_STEPS[1];
+    applyOpacity(next);
+    if(desktop&&desktop.setWidgetOpacity) desktop.setWidgetOpacity(next);
+  }
+});
+
+/* ---------- 启动与同步 ---------- */
+
+
+function start(){
+  loadData(function(){
+    render();
+    if(desktop){
+      const sync=value=>{library=value;displayQueue()}
+      desktop.onLibrary(sync)
+      desktop.librarySummary().then(sync)
+      if(desktop.onChanged) desktop.onChanged(function(){ loadData(render); });
+      if(desktop.onState) desktop.onState(function(){ refreshState(); });
+      if(desktop.onOpacity) desktop.onOpacity(function(v){ applyOpacity(v); });
+      refreshState();
+    }else{
+      window.addEventListener('storage',function(){ loadData(render); });
+    }
+  });
+}
+function refreshState(){
+  if(!desktop||!desktop.getState) return;
+  desktop.getState().then(function(s){
+    alwaysOnTop=!!s.alwaysOnTop;
+    if(typeof s.opacity==='number') applyOpacity(s.opacity);
+    render();
+  });
+}
+setInterval(function(){
+  const day=todayStr()
+  if(document.body.dataset.day!==day){document.body.dataset.day=day;render()}
+},30000)
+document.body.setAttribute('data-day',todayStr());
+start();
+})();
+</script>
+</body>
+</html>
