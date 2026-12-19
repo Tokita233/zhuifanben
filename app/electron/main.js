@@ -383,56 +383,6 @@ function seasonCacheDir() {
   return path.join(app.getPath('userData'), 'season-cache');
 }
 
-// 内置浏览器只负责显示网页，下载链接交给系统默认程序。
-let resourceWin = null;
-
-function resourceSearchUrl(title, source) {
-  const q = encodeURIComponent(title || '');
-  const home = {
-    mikan: 'https://mikanime.tv/',
-    mikanani: 'https://mikanani.me/',
-    dmhy: 'https://share.dmhy.org/',
-    nyaa: 'https://nyaa.si/',
-    ag: 'https://animes.garden/'
-  };
-  const search = {
-    mikan: 'https://mikanime.tv/Home/Search?searchstr=' + q,
-    mikanani: 'https://mikanani.me/Home/Search?searchstr=' + q,
-    dmhy: 'https://share.dmhy.org/topics/list?keyword=' + q,
-    ag: 'https://animes.garden/resources?search=' + q,
-    nyaa: 'https://nyaa.si/?f=0&c=0_0&q=' + q
-  };
-  const key = source || 'kisssub';
-  if (!title) return home[key] || 'https://www.kisssub.org/';        // 没关键词 → 站点首页
-  return search[key] || ('https://www.kisssub.org/search.php?keyword=' + q);
-}
-
-function openResource(title, source) {
-  const url = /^https?:\/\//i.test(title || '') ? title : resourceSearchUrl(title, source);
-  if (!resourceWin || resourceWin.isDestroyed()) {
-    resourceWin = new BrowserWindow({
-      width: 1200, height: 840, minWidth: 820, minHeight: 560,
-      title: '资源搜索 · ' + String(title || '').slice(0, 30),
-      icon: iconPath(),
-      autoHideMenuBar: true,
-      webPreferences: {
-        contextIsolation: true,
-        nodeIntegration: false
-      }
-    });
-    const external = (u) => {
-      if (/^(magnet|thunder|ed2k):/i.test(u)) { shell.openExternal(u); return true; }
-      return false;
-    };
-    resourceWin.webContents.setWindowOpenHandler(({ url: u }) => (external(u) ? { action: 'deny' } : { action: 'allow' }));
-    resourceWin.webContents.on('will-navigate', (e, u) => { if (external(u)) e.preventDefault(); });
-    resourceWin.on('closed', () => { resourceWin = null; });
-  }
-  resourceWin.loadURL(url);
-  resourceWin.show();
-  return { ok: true, url };
-}
-
 /* ---------------- 到点提醒（系统通知） ----------------
  * 循环规则引擎只在渲染层有一份，所以由渲染层把「今天带时间、未完成」的条目推过来，
  * 主进程只负责掐时间与弹系统通知，避免两套引擎算法不一致。
@@ -638,9 +588,9 @@ async function checkSources() {
       if (!r.ok) throw new Error(r.error);
       return r.list.length + ' 条结果';
     }),
-    probe('kisssub.org（内嵌打开）', async () => {
+    probe('kisssub.org', async () => {
       await netproxy.fetchText('https://www.kisssub.org/search.php?keyword=test', { timeoutMs: 12000 });
-      return '可直连（有验证码，建议用内嵌窗口）';
+      return '连接成功，访问时可能需要验证码';
     })
   ]);
   return { proxy: netproxy.proxyRules(), list: list };
@@ -876,8 +826,6 @@ function registerIpc() {
   // 各数据源连通性检查
   ipcMain.handle('source:check', () => checkSources());
 
-  // 内嵌资源窗口
-  ipcMain.handle('resource:open', (e, title, source) => openResource(title, source));
 
   // 到点提醒
   ipcMain.handle('notify:setSchedule', (e, payload) => {
@@ -1026,7 +974,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('activate', () => openMain());
 
   app.whenReady().then(() => {
-    // 若环境里配了 HTTP(S)_PROXY，让内嵌浏览器窗口也走代理（Node 抓取侧由 netproxy 处理）
+    // 若环境里配了 HTTP(S)_PROXY，让主窗口加载封面时也走代理（Node 抓取侧由 netproxy 处理）
     const rules = netproxy.proxyRules();
     if (rules) {
       try { session.defaultSession.setProxy({ proxyRules: rules }); } catch (e) { /* 忽略 */ }

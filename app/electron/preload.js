@@ -54,8 +54,6 @@ contextBridge.exposeInMainWorld('desktop', {
   addResource: magnet => ipcRenderer.invoke('resource:add',magnet),
   searchResources: (title, opts) => ipcRenderer.invoke('ag:resources', title, opts),
   checkSources: () => ipcRenderer.invoke('source:check'),
-  // 内嵌资源窗口
-  openResource: (title, source) => ipcRenderer.invoke('resource:open', title, source),
   // 到点提醒
   setNotifySchedule: (list) => ipcRenderer.invoke('notify:setSchedule', list),
   setNotifyEnabled: (v) => ipcRenderer.invoke('notify:setEnabled', v),
