@@ -134,7 +134,7 @@ function play(file) {
 }
 function reveal(file){
   if(!allowed.has(file)||!safeFile(file))throw Error('文件已移动，请刷新本地库')
-  require('electron').shell.showItemInFolder(file)
+  require('./runtime').shell.showItemInFolder(file)
 }
 function configure(value) {
   const next=config.normalize(value);
@@ -175,26 +175,63 @@ async function add(magnet){
   if(submitting.has(hash))return {error:'正在添加到 qB，请稍等。'}
   submitting.add(hash)
   try{
-    const check=()=>qb('torrents/info?hashes='+hash)
-    if((await check()).length)return {status:'qB 已有任务'}
-    if(!fs.existsSync(root))return {error:'番剧目录不可用'}
+    const server=endpoint
+    const check=async()=>server===endpoint&&(await qb('torrents/info?hashes='+hash)).some(j=>j.hash?.toLowerCase()===hash)
+    if(await check())return {status:'qB 已有任务'}
+    if(server!==endpoint||!fs.existsSync(root))return {error:'番剧目录不可用'}
     // Only pass the verified hash and public tracker parameters to qB.
     const link=new URLSearchParams({xt:'urn:btih:'+hash})
     for(const tr of new URLSearchParams(magnet.slice(8)).getAll('tr')){
       if(/^(https?|udp):\/\/[^\s]+$/i.test(tr))link.append('tr',tr)
     }
-    const r=await fetch(endpoint+'/api/v2/torrents/add',{
-      method:'POST',body:new URLSearchParams({urls:'magnet:?'+link.toString().replace('urn%3Abtih%3A','urn:btih:'),savepath:root,autoTMM:'false'}),
-      signal:AbortSignal.timeout(8000),redirect:'error'
-    })
-    if(!r.ok||/fail/i.test(await r.text()))return {error:'添加失败，请检查 qB 的 Web UI 设置。'}
-    for(let i=0;i<4;i++){
-      if((await check()).length)return {status:'已添加到 qB'}
-      await new Promise(resolve=>setTimeout(resolve,400))
+
+    const form=new FormData()
+    form.set('urls','magnet:?'+link.toString().replace('urn%3Abtih%3A','urn:btih:'))
+    form.set('savepath',root)
+    form.set('autoTMM','false')
+    // Some qB versions report a failure before the new hash appears in the queue.
+    const response=await fetch(server+'/api/v2/torrents/add',{
+      method:'POST',body:form,signal:AbortSignal.timeout(8000),redirect:'error'
+    }).catch(()=>null)
+    if(response)await response.body?.cancel().catch(()=>{})
+    for(const delay of [0,250,500,1000,1500]){
+      if(delay)await new Promise(resolve=>setTimeout(resolve,delay))
+      if(await check())return {status:'已添加到 qB'}
     }
+    if(response?.status===403)return {error:'qB 拒绝了添加请求，请检查 Web UI 权限。'}
+    if(response&&!response.ok)return {error:'qB 未添加任务（HTTP '+response.status+'），请检查下载列表。'}
     return {error:'还没在 qB 里找到这个任务，请先查看下载列表。'}
   }catch{return {error:'暂时无法确认是否添加成功，请检查 qB 的连接和下载列表。'}}
   finally{submitting.delete(hash)}
 }
 module.exports.queue=queue
 module.exports.add=add
+
+const subscription=require('./subscription')
+const plans=new Map()
+let writing=false
+module.exports.rss=async function(hash,confirm){
+  const server=endpoint,folder=root
+  try{
+    if(!confirm){
+      const plan=await subscription.preview(hash,qb)
+      if(plans.size>=20)plans.delete(plans.keys().next().value)
+      plans.set(hash,{plan,server,folder})
+      return {title:plan.title,group:plan.group,choices:plan.choices,entries:plan.entries,names:plan.names,existing:plan.existing}
+    }
+    const entry=plans.get(hash)
+    if(!entry||entry.server!==server||entry.folder!==folder)throw Error('下载设置已变更，请重新选择订阅。')
+    if(writing)throw Error('正在添加其他订阅，请稍后再试。')
+    if(typeof confirm.rule!=='string'||(!confirm.draft&&confirm.rule&&!entry.plan.choices.some(c=>c.name===confirm.rule)))throw Error('请选择已有规则。')
+    plans.delete(hash)
+    writing=true
+    try{
+      const post=async(route,fields)=>{
+        if(endpoint!==server||root!==folder)throw Error('下载设置已变更，请重新确认。')
+        const r=await fetch(server+'/api/v2/'+route,{method:'POST',body:new URLSearchParams(fields),redirect:'error',signal:AbortSignal.timeout(9000)})
+        if(!r.ok)throw Error('qB 未接受 '+route+' 请求（HTTP '+r.status+'）。')
+      }
+      return {status:await subscription.subscribe(entry.plan,confirm.rule,qb,post,confirm.draft)}
+    }finally{writing=false;feedTime=0}
+  }catch(e){return {error:/[一-龥]/.test(e.message)?e.message:confirm?'无法确认订阅结果，请检查 qB 的 RSS 列表。':'未能读取蜜柑订阅，请检查 qB 连接或换一条蜜柑资源。'}}
+}

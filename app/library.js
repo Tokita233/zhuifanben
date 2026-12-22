@@ -45,9 +45,9 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
     }
     for(const [key,value] of Object.entries(prefs))if(isPreference(key))localStorage.setItem(key,value)
   }
-  function savePrefs(){
+  async function savePrefs(){
     const entries=Object.keys(localStorage).filter(isPreference)
-    if(!desktop.libraryPrefs(Object.fromEntries(entries.map(k=>[k,localStorage.getItem(k)]))))toast('未能备份本地库设置')
+    if(!await desktop.libraryPrefs(Object.fromEntries(entries.map(k=>[k,localStorage.getItem(k)]))))toast('未能备份本地库设置')
   }
   const chosen=new Map(),idleSince=new Map()
   let defaults=new Map()
@@ -122,6 +122,8 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
       action='<button class="btn primary" data-play="'+file.index+'" title="用弹弹play播放第 '+ep+' 话">▶ '+(resume?'继续 · '+episodes.position(file.play):'播放第 '+ep+' 话')+'</button>'
     }else if(job){
       action='<button class="btn transfer" data-transfers="'+id+'" title="查看第 '+ep+' 话的下载任务">'+esc(job.state)+' '+job.percent+'%</button>'
+    }else if(missing&&ep===1&&!g?.eps.size){
+      action='<button class="btn primary" data-act="findRes" data-title="'+title+'">找资源</button>'
     }else if(missing){
       action='<button class="btn primary" data-act="findRes" data-title="'+title+'" data-episode="'+ep+'">找第 '+ep+' 话</button>'
     }else if(t.media.status==='watching'&&data&&!scanError&&data.online&&t.media.startDate){
@@ -136,11 +138,21 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
     const tasks=mediaTasks()
     const byName=new Map(tasks.map(t=>[canonical(t.title),t]))
     feedTasks=new Map();byHash=new Map()
+    const seriesByHash=new Map()
+    for(const f of data.files){
+      if(!f.hash)continue
+      if(!seriesByHash.has(f.hash))seriesByHash.set(f.hash,new Set())
+      seriesByHash.get(f.hash).add(f.series)
+    }
+    const taskNames=tasks.map(t=>canonical(t.title))
     for(const feed of data.feeds||[]){
       const names=new Set([canonical(feed.name)])
-      for(const a of feed.articles)if(a.hash)byHash.set(a.hash,feed)
-      for(const f of data.files)if(f.hash&&byHash.get(f.hash)===feed)names.add(canonical(f.series))
-      const matches=tasks.filter(t=>names.has(canonical(t.title)))
+      for(const a of feed.articles){
+        if(!a.hash)continue
+        byHash.set(a.hash,feed)
+        for(const series of seriesByHash.get(a.hash)||[])names.add(canonical(series))
+      }
+      const matches=tasks.filter((t,i)=>names.has(taskNames[i]))
       let t=tasks.find(t=>t.media.feedUid===feed.uid)||(autoRss()?(byName.get(canonical(feed.name))||(matches.length===1?matches[0]:null)):null)
       if(t)feedTasks.set(feed.uid,t)
     }
@@ -442,6 +454,7 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
     pendingHistory=null
     if(!watchSync())return
     for(const f of data.files)f.play=records.get(f.file)
+    if(data.revisions)delete data.revisions.files
     data.synced=true
     groupFiles()
     if(advanceProgress())render(true)
@@ -455,13 +468,14 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
     if(panel.open && panel.querySelector('details[open]')){hint.textContent='请先收起关联设置再刷新';return}
     busy=true;scanned=Date.now();if(!data||force)status.textContent='正在扫描…'
     try{
-      const updated=await desktop.library(!!force)
+      const updated=await desktop.library(!!force,force?null:data?.revisions)
       if(panel.open && panel.querySelector('details[open]')){status.textContent='正在修改番剧关联';return}
-      updated.files.forEach((f,index)=>{f.index=index})
-      const changed=scanError||!data||JSON.stringify(data.files)!==JSON.stringify(updated.files)||data.online!==updated.online
-      const rssChanged=!data||JSON.stringify(data.feeds)!==JSON.stringify(updated.feeds)
+      const changed=scanError||!data||updated.files!==undefined||data.online!==updated.online
+      const rssChanged=updated.feeds!==undefined
+      if(updated.files===undefined)updated.files=data.files
+      else updated.files.forEach((f,index)=>{f.index=index})
+      if(!rssChanged)updated.feeds=data.feeds
       const jobsChanged=!data||JSON.stringify(data.downloads)!==JSON.stringify(updated.downloads)
-      if(!changed)updated.files=data.files
       const taskChange=jobsChanged&&(!data||updated.downloads.length!==data.downloads.length||updated.downloads.some(j=>!data.downloads.some(x=>x.hash===j.hash&&x.ep===j.ep)))
       data=updated;scanError=false
       status.textContent=data.files.length+' 个视频 · '+(data.online?'qB 已连接':'qB 离线')+' · '+(data.synced?'已读取播放记录':'播放记录暂不可用')

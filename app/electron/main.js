@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, shell, screen, Notification, session } = require('electron');
+const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, shell, screen, Notification, session } = require('./runtime');
 const path = require('path');
 const fs = require('fs');
 const Store = require('./store');
@@ -26,9 +26,9 @@ app.setAppUserModelId('com.local.todo.library');
 // 自检模式（TODO_SELFTEST=1）必须隔离，改用临时目录，绝不能碰用户真实数据
 const SELFTEST = process.env.TODO_SELFTEST === '1';
 const portable=fs.existsSync(path.join(path.dirname(process.execPath),'portable.flag'));
-const USER_DATA_DIR = SELFTEST
+const USER_DATA_DIR = process.env.ZFB_LITE_DATA || (SELFTEST
   ? path.join(require('os').tmpdir(), 'zhuifanben-selftest')
-  : portable?path.join(path.dirname(process.execPath),'Data'):path.join(app.getPath('appData'), 'LocalTodoLibrary');
+  : portable?path.join(path.dirname(process.execPath),'Data'):path.join(app.getPath('appData'), 'LocalTodoLibrary'));
 app.setPath('userData', USER_DATA_DIR);
 
 // 少数显卡驱动下 GPU 进程会崩溃导致整个应用退出：
@@ -51,7 +51,7 @@ function iconPath() {
 function initPaths() {
   const target = path.join(USER_DATA_DIR,'todos.json');
   const legacy = path.join(app.getPath('appData'),'LocalTodo','todos.json');
-  if (!SELFTEST && !portable && !fs.existsSync(target) && fs.existsSync(legacy)) {
+  if (!process.env.ZFB_LITE_DATA && !SELFTEST && !portable && !fs.existsSync(target) && fs.existsSync(legacy)) {
     const original = fs.readFileSync(legacy,'utf8');
     if (!Array.isArray(JSON.parse(original).tasks)) throw Error('原追番数据格式异常');
     fs.mkdirSync(USER_DATA_DIR,{recursive:true});
@@ -120,7 +120,10 @@ function createMain() {
   }
   mainWin.webContents.on('will-navigate', event => event.preventDefault());
   mainWin.loadFile(path.join(ROOT, 'index.html'));
-  mainWin.once('ready-to-show', () => { if (!SILENT) { if(ui.mainMaximized)mainWin.maximize(); mainWin.show(); } });
+  mainWin.once('ready-to-show', () => {
+    if(ui.mainMaximized)mainWin.maximize();
+    if(!SILENT)mainWin.show();
+  });
   mainWin.on('close', (e) => {
     if (!app.isQuitting) {
       if(!ui.closeToTray){e.preventDefault();app.isQuitting=true;setImmediate(()=>app.quit());return;}
@@ -355,11 +358,11 @@ function isAutostartOn() {
     return false;
   }
 }
-function setAutostart(on) {
+async function setAutostart(on) {
   try {
     // 开机启动时带 --silent：只把桌面小组件放到屏幕上，不弹主窗口
-    app.setLoginItemSettings({ name:'LocalTodoLibrary', openAtLogin: !!on, path: launchPath(), args: !!on ? ['--silent'] : [] });
-  } catch (e) { /* 忽略 */ }
+    await app.setLoginItemSettings({ name:'LocalTodoLibrary', openAtLogin: !!on, path: launchPath(), args: !!on ? ['--silent'] : [] });
+  } catch (e) { console.error('更改开机自启失败',e.message); }
   refreshTray();
   broadcast('app:state');
   return isAutostartOn();
@@ -540,7 +543,7 @@ async function searchResourcesAll(keyword, opts) {
   if(o.source!=="mikan")tasks.push(ag.searchResources(keyword, { page: o.page || 1, pageSize: o.pageSize || 20 })
     .then((l) => out.sources.push({ name: 'Anime Garden', ok: true, count: l.length }) && l)
     .catch((e) => { out.sources.push({ name: 'Anime Garden', ok: false, error: String((e && e.message) || e) }); return []; }));
-  if(o.source!=="ag")tasks.push(mikan.searchResource(keyword, { timeoutMs:5000, pageSize: o.pageSize || 20 })
+  if(o.source!=="ag")tasks.push(mikan.searchResource(keyword, { timeoutMs:5000 })
     .then((r) => { out.sources.push({ name: '蜜柑计划', ok: r.ok, count: r.list.length, error: r.error || '' }); return r.list; })
     .catch((e) => { out.sources.push({ name: '蜜柑计划', ok: false, error: String((e && e.message) || e) }); return []; }));
   const results = await Promise.all(tasks);
@@ -650,7 +653,7 @@ function registerIpc() {
   });
   ipcMain.handle('settings:diagnostics',e=>{
     if(e.sender!==mainWin?.webContents)throw Error('窗口无效');
-    return {version:app.getVersion(),platform:process.platform,arch:process.arch,electron:process.versions.electron,
+    return {version:app.getVersion(),platform:process.platform,arch:process.arch,electron:process.versions.electron,webview:process.env.ZFB_WEBVIEW,
       dataPath:USER_DATA_DIR,notifications:Notification.isSupported()};
   });
   ipcMain.handle('settings:logs',e=>{
@@ -670,6 +673,10 @@ function registerIpc() {
   let known,summary={ready:[],jobs:[],online:false}
   ipcMain.handle('resource:queue',e=>{
     if(e.sender===mainWin?.webContents)return library.queue()
+  })
+  ipcMain.handle('resource:rss',(e,hash,confirm)=>{
+    if(e.sender!==mainWin?.webContents||typeof hash!=='string')throw Error('窗口无效')
+    return library.rss(hash,confirm)
   })
   ipcMain.handle('resource:add',(e,magnet)=>{
     if(e.sender===mainWin?.webContents)return library.add(magnet)
@@ -697,7 +704,7 @@ function registerIpc() {
     if(widgetWin&&!widgetWin.isDestroyed())widgetWin.webContents.send('library:changed',value)
   })
   ipcMain.handle('library:summary',()=>summary)
-  ipcMain.handle('library:scan',async (event,force)=>{
+  ipcMain.handle('library:scan',async (event,force,revisions)=>{
     if(event.sender!==mainWin?.webContents)throw Error('窗口无效')
     const data=await library.scan(force)
     if(data.online){
@@ -709,12 +716,12 @@ function registerIpc() {
         const n=new Notification({title:'下载完成 · 点击播放'+(fresh.length>1?'（共 '+fresh.length+' 个文件）':''),body:first.name,icon:ICON})
         n.on('click',async ()=>{
           try{await library.play(first.file)}
-          catch{openMain();require('electron').dialog.showErrorBox('播放失败','文件已移动或播放器不可用，请刷新本地库。')}
+          catch{openMain();require('./runtime').dialog.showErrorBox('播放失败','文件已移动或播放器不可用，请刷新本地库。')}
         })
         n.show()
       }
     }
-    return data
+    return require('./scan-reply').scanReply(data,force?null:revisions)
   })
   ipcMain.handle('library:play',(event,file)=>{
     if(event.sender!==mainWin?.webContents && event.sender!==widgetWin?.webContents)throw Error('窗口无效')
@@ -753,7 +760,7 @@ function registerIpc() {
 
   ipcMain.handle('app:getState', () => appState());
   ipcMain.handle('app:setAutostart', (e, v) => setAutostart(v));
-  ipcMain.handle('app:openData', () => { shell.openPath(app.getPath('userData')); return true; });
+  ipcMain.handle('app:openData', async () => !(await shell.openPath(app.getPath('userData'))));
   ipcMain.handle('app:openExternal', (e, url) => {
     // 允许网页链接与 BT/下载协议（磁链交给系统默认 BT 客户端）
     if (typeof url === 'string' && /^(https?|magnet|thunder|ed2k):/i.test(url)) shell.openExternal(url);
@@ -979,7 +986,7 @@ if (!app.requestSingleInstanceLock()) {
     if (rules) {
       try { session.defaultSession.setProxy({ proxyRules: rules }); } catch (e) { /* 忽略 */ }
     }
-    try{initPaths()}catch(e){require('electron').dialog.showErrorBox('无法安全启动',e.message);app.quit();return}
+    try{initPaths()}catch(e){require('./runtime').dialog.showErrorBox('无法安全启动',e.message);app.quit();return}
     screen.on('display-added', recoverWidgetBounds);
     screen.on('display-removed', recoverWidgetBounds);
     screen.on('display-metrics-changed', recoverWidgetBounds);
@@ -995,10 +1002,70 @@ if (!app.requestSingleInstanceLock()) {
       else fs.appendFileSync(file,line);
     }catch{}
     startNotifyScheduler();
+    // 若随包安装了内置便携版 qBittorrent，且本机 qB Web UI 未在运行，则在后台静默拉起，并同步系统代理给 RSS（BT 保持直连）。
+    if (!SELFTEST && !(process.env.ZFB_LITE_DATA || '').includes('ZFB-test-')) {
+      (async () => {
+        try {
+          const qbExe = path.resolve(__dirname, '..', '..', 'qBittorrent', 'qbittorrent.exe');
+          if (!fs.existsSync(qbExe)) return;
+          const endpoint = (dataStore.read()?.settings?.downloads?.qb) || 'http://127.0.0.1:8080';
+          const u = new URL(endpoint.includes('://') ? endpoint : 'http://' + endpoint);
+          if (!['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname)) return;
+          const cp = require('node:child_process');
+          const alive = async () => {
+            try {
+              const r = await fetch(u.origin + '/api/v2/app/version', { signal: AbortSignal.timeout(1500) });
+              return r.ok;
+            } catch { return false; }
+          };
+          if (!(await alive())) {
+            const child = cp.spawn(qbExe, ['--no-splash'], {
+              cwd: path.dirname(qbExe),
+              detached: true,
+              stdio: 'ignore',
+              windowsHide: false
+            });
+            child.unref();
+            for (let i = 0; i < 8; i++) {
+              await new Promise(res => setTimeout(res, 600));
+              if (await alive()) break;
+            }
+          }
+          // 同步 Windows 系统代理给内置 qB 的 RSS/常规请求（不代理 BT 流量，避免消耗梯子流量）
+          if (process.platform === 'win32' && await alive()) {
+            const out = cp.execFileSync('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'], { encoding: 'utf8', windowsHide: true, timeout: 2000 });
+            const en = /ProxyEnable\s+REG_DWORD\s+0x1/i.test(out);
+            const srvM = out.match(/ProxyServer\s+REG_SZ\s+(.+)/i);
+            if (en && srvM) {
+              let srv = srvM[1].trim();
+              const hm = srv.match(/(?:^|;)https?=([^;]+)/i);
+              if (hm) srv = hm[1].trim();
+              srv = srv.replace(/^https?:\/\//i, '');
+              const pm = srv.match(/^([^:;\s]+):(\d+)$/);
+              if (pm) {
+                const body = new URLSearchParams({
+                  json: JSON.stringify({
+                    proxy_type: 'HTTP',
+                    proxy_ip: pm[1],
+                    proxy_port: Number(pm[2]),
+                    proxy_rss: true,
+                    proxy_misc: true,
+                    proxy_bittorrent: false,
+                    proxy_peer_connections: false,
+                    proxy_hostname_lookup: true
+                  })
+                });
+                await fetch(u.origin + '/api/v2/app/setPreferences', { method: 'POST', body, signal: AbortSignal.timeout(2000) }).catch(() => {});
+              }
+            }
+          }
+        } catch {}
+      })();
+    }
     // 上次退出时小组件是开着的，自动恢复显示
     if (ui.widget.visible) {
       createWidget();
-      setTimeout(() => { if (widgetWin && !widgetWin.isDestroyed()) widgetWin.showInactive(); }, 600);
+
     }
     if (process.env.TODO_SELFTEST === '1') selfTest();
   });

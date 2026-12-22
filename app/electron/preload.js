@@ -4,7 +4,7 @@ contextBridge.exposeInMainWorld('desktop', {
   isDesktop: true,
   watchHistory: enabled=>ipcRenderer.send('library:watchHistory',enabled),
   onHistory: cb=>ipcRenderer.on('library:history',(_,records)=>cb(records)),
-  library: force => ipcRenderer.invoke('library:scan',force),
+  library: (force,revisions) => ipcRenderer.invoke('library:scan',force,revisions),
   transfers: () => ipcRenderer.invoke('library:transfers'),
   libraryPrefs: values=>ipcRenderer.sendSync('library:prefs',values),
   publishLibrary: value=>ipcRenderer.send('library:summary',value),
@@ -51,6 +51,7 @@ contextBridge.exposeInMainWorld('desktop', {
   // Anime Garden / AniList / 蜜柑计划：资料补全 / 磁链搜索 / 连通性检查
   enrichTitle: (title, jp) => ipcRenderer.invoke('ag:enrich', title, jp),
   resourceQueue: () => ipcRenderer.invoke('resource:queue'),
+  subscribeRSS: (hash,confirm=false) => ipcRenderer.invoke('resource:rss',hash,confirm),
   addResource: magnet => ipcRenderer.invoke('resource:add',magnet),
   searchResources: (title, opts) => ipcRenderer.invoke('ag:resources', title, opts),
   checkSources: () => ipcRenderer.invoke('source:check'),

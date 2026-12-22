@@ -453,11 +453,15 @@ textarea.inp{min-height:76px;resize:vertical}
 <div class="body" id="bodyEl">
   <div class="scrim" id="sideScrim"></div>
   <aside class="sidebar" id="sidebar">
-    <div class="side-title" style="margin-top:2px">追番概览</div>
+    <div class="side-drawer-head">
+      <div class="brand"><span class="logo">番</span><span>追番本</span></div>
+      <button class="btn icon ghost" id="btnSideClose" type="button" title="关闭侧栏" aria-label="关闭侧栏">✕</button>
+    </div>
+    <div class="side-title" style="margin-top:4px">追番概览</div>
     <div id="statBox"></div>
     <button id="sideDownloads" class="hidden" title="查看全部下载任务" aria-haspopup="dialog"></button>
 
-    <details class="desk">
+    <details class="desk" open>
       <summary class="side-title" style="cursor:pointer">资源站点</summary>
       <div class="site-grid"><button class="btn" data-act="findRes">找资源</button>
         <button class="btn" data-act="openExt" data-url="https://yuc.wiki/" title="用默认浏览器打开 Yuc 新番表">Yuc 新番表</button>
@@ -685,7 +689,7 @@ textarea.inp{min-height:76px;resize:vertical}
       <div id="resModes"></div>
       <div class="res-selects"><select class="inp" id="epFilter" aria-label="集数"></select><select class="inp" id="groupFilter" aria-label="字幕组"></select><select class="inp" id="langFilter" aria-label="字幕"></select><select class="inp" id="qualityFilter" aria-label="清晰度"></select></div>
     </div>
-    <div class="res-info" role="status"><span id="resStatus"></span><b id="resCount"></b><button class="btn" id="resMore" hidden>加载更早的资源</button></div>
+    <div class="res-info" role="status"><span id="resStatus"></span><b id="resCount"></b><button class="btn" id="resRSS" data-op="rss" hidden>整部订阅 RSS</button><button class="btn" id="resMore" hidden>加载更早的资源</button></div>
     <div class="res-list" id="resList" hidden></div>
   </div>
   <div class="modal-f"><span class="hint">用浏览器搜索</span><button class="btn" data-act="siteSearch" data-src="mikan">蜜柑计划</button><button class="btn" data-act="siteSearch" data-src="dmhy">动漫花园</button><button class="btn" data-act="siteSearch" data-src="kisssub">kisssub</button></div>
@@ -732,7 +736,7 @@ textarea.inp{min-height:76px;resize:vertical}
       </section>
       <section class="hidden" data-set-panel="data">
         <h3>番剧资料</h3>
-        <div class="setting-row desktop-setting"><div><span>补齐番剧资料</span><p>只查找缺少的封面、开播日期和总话数。</p></div><button class="btn" data-act="enrichAll">补齐资料</button></div>
+        <div class="setting-row desktop-setting"><div><span>补齐番剧资料</span><p>优先从 YUC 补齐缺少的封面、开播日期和总话数。</p></div><button class="btn" data-act="enrichAll">补齐资料</button></div>
         <h3>备份与迁移</h3>
         <div class="setting-row"><div><span>导出备份</span><p>包含追番记录、通知和小组件设置，以及本地番剧的关联信息。</p></div><button class="btn" data-act="export">导出 JSON</button></div>
         <div class="setting-row"><div><span>导入备份</span><p>可以合并或覆盖记录。本机的番剧目录、播放器和 qB 地址不会变。</p></div><button class="btn" data-act="import">选择文件</button></div>
@@ -788,7 +792,7 @@ function tagColor(t){var h=0;for(var i=0;i<t.length;i++)h=(h*31+t.charCodeAt(i))
 /* ============ 存储 ============ */
 // 桌面版（Electron）走本地文件存储，浏览器版走 localStorage，两者共用同一套界面
 var desktop=(window.desktop&&window.desktop.isDesktop)?window.desktop:null;
-var APP_VER='2.7.4', APP_BY='by 风之语、有心';
+var APP_VER='3.0.0', APP_BY='by 风之语、有心';
 var APP_TAG='v'+APP_VER+' '+APP_BY;
 var tasks=[], settings={theme:'light'};
 // 默认设置（兼容旧数据）
@@ -1004,6 +1008,7 @@ function ensureWeeklyRepeat(t){
     changed=true;
   }
   m.noRepeat=false;
+  if(r.manualEnd&&!r._autoClosed)return changed;
 
   var end=mediaLastAirDate(t);
   if(end&&end<todayStr()){
@@ -1079,7 +1084,7 @@ function normalizeTasks(){
     // ① 进度追满总话数但状态还没改
     if(m.total>0&&m.progress>=m.total&&m.status==='watching'){ m.status='done'; changed++; }
     // ② 循环一律补上终点：已播完 → 截止到最后播出日；否则按话数 / 半年上限
-    if(m.status!=='done'&&m.status!=='dropped'&&isRep(t)&&t.repeat.type==='weekly'&&!m.noRepeat){
+    if(m.status!=='done'&&m.status!=='dropped'&&isRep(t)&&t.repeat.type==='weekly'&&!m.noRepeat&&!t.repeat.manualEnd){
       var end=mediaLastAirDate(t);
       if(end&&today>end){
         if(t.repeat.endMode!=='until'||t.repeat.until!==end){
@@ -1556,7 +1561,7 @@ function fillDetails(t,r){
   }
   return changed;
 }
-var enrichQueue=[], enrichRunning=false, enrichSeen={}, enrichDoneCount=0;
+var enrichPages=new Map(), enrichQueue=[], enrichRunning=false, enrichSeen={}, enrichDoneCount=0;
 function queueEnrich(t){
   if(!desktop||!desktop.enrichTitle) return;
   if(!t||!isAnimeRecord(t)) return;
@@ -1572,6 +1577,7 @@ function runEnrichQueue(){
   enrichRunning=true;
   (function next(){
     if(!enrichQueue.length){
+      enrichPages.clear();
       enrichRunning=false;
       if(enrichDoneCount){
         save(); render();
@@ -1584,7 +1590,7 @@ function runEnrichQueue(){
     var t=findAnime(id);
     if(!t){ setTimeout(next,30); return; }
     var m=mediaOf(t);
-    desktop.enrichTitle(t.title, m.jp||'').then(function(r){
+    lookupDetails(t,enrichPages).then(function(r){
       if(fillDetails(t,r)) enrichDoneCount++;
     })['catch'](function(){})['then'](function(){ setTimeout(next,200); });
   })();
@@ -1609,15 +1615,15 @@ function renderStats(week){
     const reason=unknown?(scope==='missing'?'等待本地库和 qB 连接':'等待本地库扫描'):'筛选'+quickNames[scope]+'番剧'
     return '<button data-act="quick" data-scope="'+scope+'" aria-pressed="'+(quickScope===scope&&state.view==='anime')+'" title="'+reason+'" '+(unknown?'disabled':'')+'><b>'+(unknown?'—':counts[scope])+'</b><span>'+quickNames[scope]+'</span></button>'
   }).join('')+'</div>'
-  h+='<div class="wk-bars">';
+  h+='<div class="wk-card"><div class="wk-card-h">本周分布</div><div class="wk-bars">';
   [1,2,3,4,5,6,0].forEach(function(w){
     var n=dist[w];
-    h+='<i class="'+(w===td&&n>0?'on':'')+'" style="height:'+Math.max(9,Math.round(n/maxd*100))+'%" title="'+WD[w]+' '+n+' 部">'+
-       (w===td&&n>0?'<b>'+n+'</b>':'')+'</i>';
+    h+='<i class="'+(w===td&&n>0?'on':'')+'" style="height:'+Math.max(12,Math.round(n/maxd*100))+'%" title="'+WD[w]+' '+n+' 部">'+
+       (n>0?'<b>'+n+'</b>':'')+'</i>';
   });
   h+='</div><div class="wk-lab">';
   [1,2,3,4,5,6,0].forEach(function(w){ h+='<span class="'+(w===td?'on':'')+'">'+WD[w].slice(1)+'</span>'; });
-  h+='</div>';
+  h+='</div></div>';
   box.innerHTML=h;
 }
 /* ---- 番剧资源入口 ---- */
@@ -1941,6 +1947,67 @@ function loadSeasonCache(){
   if(!storeOK) return null;
   try{ var raw=localStorage.getItem(SEA_KEY); return raw?JSON.parse(raw):null; }catch(e){ return null; }
 }
+// 同一次批量补齐中，每季度只读一次缓存、最多刷新一次。
+async function yucDetails(t,pages,online){
+  const m=t.media
+  const known=/^\d{4}(01|04|07|10)$/.test(m.quarter)?m.quarter:
+    /^\d{4}-\d{2}-\d{2}$/.test(m.startDate)?currentQuarter(parseYmd(m.startDate)):''
+  const quarters=known?[known]:[...new Set([currentQuarter(),sea.loadedQuarter,shiftQuarter(currentQuarter(),-1)].filter(Boolean))]
+  async function page(q,refresh){
+    const key=q+(refresh?'live':'cache')
+    if(!pages.has(key))pages.set(key,(async()=>{
+      try{
+        const r=refresh?await desktop.fetchSeason(q):await desktop.readSeasonCache(q)
+        if(r?.ok)return parseYuc(r.html).items
+      }catch{}
+      return []
+    })())
+    return pages.get(key)
+  }
+  const name=canonical(t.title)
+  if(!name)return null
+  function match(items,q){
+    const hits=items.filter(it=>canonical(it.title)===name||(m.jp&&it.jp&&canonical(it.jp)===canonical(m.jp)))
+    if(hits.length!==1)return null
+    const it=hits[0]
+    return {ok:true,source:'yuc.wiki',cover:it.poster||'',activedAt:premiereToDate(it.premiere,q),
+      episodes:(!it.unit||['话','集'].includes(it.unit))&&it.total>0?it.total:0,jp:it.jp}
+  }
+  let hit,quarter
+  for(const q of quarters){
+    hit=match(await page(q,false),q)||(sea.loadedQuarter===q&&match(sea.items,q))
+    if(hit){quarter=q;break}
+  }
+  if(online&&desktop?.fetchSeason&&(!hit||needsDetails({cover:m.cover||hit.cover,startDate:m.startDate||hit.activedAt,total:m.total||hit.episodes}))){
+    const q=quarter||quarters[0]
+    const fresh=match(await page(q,true),q)
+    if(fresh)hit={...fresh,cover:fresh.cover||hit?.cover,activedAt:fresh.activedAt||hit?.activedAt,episodes:fresh.episodes||hit?.episodes}
+  }
+  return hit||null
+}
+async function lookupDetails(t,pages=new Map(),online=true){
+  const title=t.title,m=t.media
+  const y=await yucDetails(t,pages,online)
+  if(t.title!==title||findAnime(t.id)!==t)return null
+  if(!needsDetails({cover:m.cover||y?.cover,startDate:m.startDate||y?.activedAt,total:m.total||y?.episodes}))return y
+  let other
+  try{other=await desktop.enrichTitle(title,m.jp||y?.jp||'')}catch{}
+  if(t.title!==title||findAnime(t.id)!==t)return null
+  if(!other?.ok)return y||other
+  if(!y)return other
+  return {...other,scoreSource:other.source,cover:y.cover||other.cover,activedAt:y.activedAt||other.activedAt,episodes:y.episodes||other.episodes,
+    source:(!m.cover&&y.cover||!m.startDate&&y.activedAt||!m.total&&y.episodes)?y.source:other.source}
+}
+async function fillCachedDetails(){
+  const pages=new Map()
+  let changed=false
+  for(const t of mediaTasks().filter(t=>needsDetails(t.media))){
+    const title=t.title
+    const r=await yucDetails(t,pages,false)
+    if(t.title===title&&fillDetails(t,r))changed=true
+  }
+  if(changed){save();render()}
+}
 function initSeason(){
   seaSort=['day','ep','new'].indexOf(settings.seasonSort)>=0?settings.seasonSort:'day';
   seaDirection=settings.seasonDirection==='desc'?'desc':'asc';
@@ -1991,6 +2058,7 @@ function applySeasonHtml(html,q,fromCache,fetchedAt,url,err){
   sea.error=err?('上次联网失败，已展示离线缓存（'+err+'）'):'';
   sea.loading=false;
   saveSeasonCache();
+  fillCachedDetails();
   renderSeason();
 }
 let seasonRequest=0;
@@ -2067,8 +2135,8 @@ function seaCard(it,addedSet){
   h+='<div class="sea-meta">'+meta+'</div></div>';
   const menu='seasonMenu'+esc(it.id);
   h+='<div class="sea-acts">';
-  if(added) h+='<span class="sea-added">✓ 已加入追更</span>';
-  else h+='<button class="btn primary" data-act="seaAdd" data-si="'+esc(it.id)+'">加入追更库</button>';
+  if(added) h+='<span class="sea-added">✓ 在追</span>';
+  else h+='<button class="btn primary" data-act="seaAdd" data-si="'+esc(it.id)+'">追番</button>';
   h+='<button class="btn" data-act="findRes" data-title="'+esc(it.title)+'">找资源</button>';
   const rss=shelf?.rssState(it.title)||'';
   const showRss=added||rss==='已订阅 RSS'||rss==='RSS 读取异常';
@@ -2153,7 +2221,7 @@ function renderSeason(){
   grid.innerHTML=h;
 }
 
-/* ---- 加入追更库 ---- */
+/* ---- 追番 ---- */
 function addSeasonItem(it){
   if(!it) return false;
   var nk0=canonical(it.title);
@@ -2236,7 +2304,7 @@ function enrichOne(id){
   var t=findAnime(id); if(!t) return;
   if(!desktop||!desktop.enrichTitle){ toast('请在桌面版中补齐番剧资料'); return; }
   toast('正在补齐《'+(t.title||'')+'》…');
-  desktop.enrichTitle(t.title, mediaOf(t).jp||'').then(function(r){
+  lookupDetails(t).then(function(r){
     if(!r||!r.ok){ toast('《'+(t.title||'')+'》没有匹配到条目'+((r&&r.error)?('：'+r.error):'')); return; }
     var m=mediaOf(t), changed=false, add=[];
     if(r.activedAt&&!m.startDate){ m.startDate=r.activedAt; changed=true; add.push('开播 '+r.activedAt); }
@@ -2244,7 +2312,7 @@ function enrichOne(id){
     if(r.episodes>0&&!(m.total>0)){ m.total=r.episodes; changed=true; add.push('共 '+r.episodes+' '+(m.unit||'话')); }
     var want=[];
     if(r.matched&&r.matched!==t.title) want.push('别名：'+r.matched);
-    if(r.score>0) want.push('参考评分：'+r.score.toFixed(1)+'（'+r.source+'）');
+    if(r.score>0) want.push('参考评分：'+r.score.toFixed(1)+'（'+(r.scoreSource||r.source)+'）');
     var lines=want.filter(function(x){ return (t.notes||'').indexOf(x)<0; });
     if(lines.length){ t.notes=(t.notes?t.notes+'\n':'')+lines.join('\n'); changed=true; }
     if(r.source&&changed) m.src=r.source;
@@ -2259,6 +2327,7 @@ async function enrichAll(){
   if(button.disabled) return;
   const list=mediaTasks().filter(t=>needsDetails(mediaOf(t)));
   if(!list.length){ toast('封面、开播日和总话数都已齐全'); return; }
+  const pages=new Map();
   let done=0;
   button.disabled=true;
   try{
@@ -2267,7 +2336,7 @@ async function enrichAll(){
       button.textContent='正在查找 '+(i+1)+'/'+list.length;
       if(findAnime(t.id)!==t||!needsDetails(t.media)) continue;
       const name=t.title;
-      const result=await desktop.enrichTitle(name,t.media.jp||'').catch(()=>null);
+      const result=await lookupDetails(t,pages).catch(()=>null);
       if(t.title===name&&fillDetails(t,result)) done++;
     }
     if(done){save();render();}
@@ -2389,6 +2458,9 @@ function renderRepOpts(){
   }
   $('fRepOpts').innerHTML=h;
 
+  updateEndFields();
+}
+function updateEndFields(){
   $('fEndCount').style.display=($('fEndMode').value==='count')?'block':'none';
   $('fEndUntil').style.display=($('fEndMode').value==='until')?'block':'none';
   updateSummary();
@@ -2416,8 +2488,17 @@ function readRepeat(){
   return r;
 }
 
-function saveTask(){
+async function saveTask(){
+  if(!editing||editing.saving)return;
   var t=editing.task;
+  const editor=editing;
+  const from=$('fPauseFrom').value,to=$('fPauseTo').value;
+  if((from||to)&&(!from||!to||from>to)){toast('请填写完整的停更日期，结束日不能早于开始日');return;}
+  for(const id of ['fProg','fTotal','fInterval','fEndCount']){
+    const field=$(id);
+    if(field&&(id!=='fEndCount'||$('fEndMode').value==='count')&&!field.validity.valid){toast('请检查话数和重复次数，填写有效整数');return;}
+  }
+  const before=structuredClone(t);
   if(!tasks.includes(t)){ closeDrawer(); toast('记录已变化，请重新打开'); return; }
   t.title=$('fTitle').value.trim()||'(未命名)';
   t.date=$('fDate').value||(!t.date&&$('fRepType').value==='none'?'':todayStr());
@@ -2442,6 +2523,14 @@ function saveTask(){
     m.url=$('fUrl').value.trim();
     if(m.total>0&&m.progress>m.total) m.progress=m.total;
     t.hideInWidget=!!$('fHideWidget').checked;
+    const old=t.repeat;
+    t.repeat=readRepeat();
+    const r=t.repeat;
+    const endEdited=old&&(old.endMode!==r.endMode||
+      (r.endMode==='count'&&old.count!==r.count)||(r.endMode==='until'&&old.until!==r.until));
+    if(r.type==='weekly'&&(endEdited||old?.manualEnd))r.manualEnd=true;
+    if(old?._autoClosed&&!endEdited)r._autoClosed=true;
+    if(m.status==='watching'&&m.total>0&&m.progress===m.total)m.status='done';
     // 完结 / 弃番 → 循环截止；改回「在追」→ 解除截止，恢复排期
     if(m.status==='done'||m.status==='dropped'){
       closeSeries(t);
@@ -2451,18 +2540,23 @@ function saveTask(){
     // 用户手动把循环设成「无」→ 打标记，之后不再自动补周更
     m.noRepeat=!(t.repeat&&t.repeat.type==='weekly');
     // 改了开播日 / 总话数 / 节奏后，重算「已播完」的自动截止点
-    if(t.repeat&&t.repeat.type==='weekly'&&m.status==='watching'){
-      var end=mediaLastAirDate(t);
-      if(end&&todayStr()>end){ t.repeat.endMode='until'; t.repeat.until=end; t.repeat._autoClosed=true; }
-      else if(end&&m.total>0&&t.repeat.endMode==='never'){ t.repeat.endMode='count'; t.repeat.count=m.total; }
-    }
+    if(!m.noRepeat&&m.status==='watching'&&!r.manualEnd)ensureWeeklyRepeat(t);
   }
-  var oldRep=t.repeat; t.repeat=readRepeat();
   t.updatedAt=Date.now();
-  save(); closeDrawer(); render();
+  editor.saving=true;
+  const saved=await save();
+  editor.saving=false;
+  if(desktop&&!saved){
+    for(const key of Object.keys(t))if(!(key in before))delete t[key];
+    Object.assign(t,before);
+    render();
+    return;
+  }
+  if(editing===editor)closeDrawer();
+  render();
   toast('已保存');
   // 提示循环规则生成的次数
-  if(t.repeat.type!=='none'){
+  if(t.repeat.type!=='none'&&t.media.status==='watching'){
     var occ=occurrencesInRange(t,t.date,addDays(t.date,365));
     if(!occ.length) toast('从所选日期起一年内都没有更新，请检查重复设置。');
   }
@@ -2715,6 +2809,7 @@ function syncFeeds(feeds,linked){
     save()
     if(added.length)toast('已根据 qB 订阅添加 '+added.length+' 部新番')
   }
+  if(added.length)queueMicrotask(fillCachedDetails)
   return added
 }
 function finishBoot(){
@@ -2744,6 +2839,7 @@ function finishBoot(){
   }
   $('aboutVersion').textContent=APP_TAG;
   initSeason();
+  fillCachedDetails();
   loadFilters();
   render();
 }
@@ -2815,7 +2911,7 @@ document.addEventListener('click',async function(e){
     $('fMStatus').querySelectorAll('.chip').forEach(function(c){c.classList.remove('on');});
     el.classList.add('on'); return;
   }
-  if(el.hasAttribute('data-wd')){ el.classList.toggle('on'); return; }
+  if(el.hasAttribute('data-wd')){ el.classList.toggle('on'); updateSummary(); return; }
 
   if(el.hasAttribute('data-view')){ state.view=el.getAttribute('data-view'); render(); return; }
   if(el.hasAttribute('data-tag')){ selectedTag=selectedTag===el.getAttribute('data-tag')?null:el.getAttribute('data-tag'); renderTagPage(); return; }
@@ -2878,13 +2974,23 @@ document.addEventListener('click',async function(e){
     case 'seaAdd': {
       var sIt=findSeaItem(el.getAttribute('data-si'));
       if(sIt){
+        var prior=tasks.find(x=>isAnimeRecord(x)&&canonical(x.title)===canonical(sIt.title));
+        var previous=prior&&structuredClone(prior);
         var newSub=addSeasonItem(sIt);      // 返回任务对象；已订阅时为 false
         if(newSub){
-          save(); render();
-          toast('已加入追更库《'+sIt.title+'》 · '+(shelf?.rssState(sIt.title)||'未检查 RSS'));
+          el.disabled=true;
+          const saved=await save();
+          if(desktop&&!saved){
+            const idx=tasks.indexOf(newSub);
+            if(idx>=0)tasks.splice(idx,1,...(previous?[previous]:[]));
+            render();
+            break;
+          }
+          render();
+          resourceSearch.open(sIt.title);
           queueEnrich(newSub);
 
-        }else toast('这部番剧已在追更库中');
+        }else toast('这部番已经在追了');
       }
       break;
     }
@@ -2893,7 +2999,7 @@ document.addEventListener('click',async function(e){
       const candidates=seaFiltered().filter(it=>!current[canonical(it.title)]);
       if(!candidates.length){toast('没有新的番剧可加入');break;}
       const original=sea.items;
-      if(await decide('加入 '+candidates.length+' 部番剧？','加入当前筛选结果中尚未追更的番剧。已停止追更的番剧会恢复，qB 订阅保持不变。','加入追更库')!=='ok')break;
+      if(await decide('加入 '+candidates.length+' 部番剧？','加入当前筛选结果中尚未追更的番剧。已停止追更的番剧会恢复，qB 订阅保持不变。','批量追番')!=='ok')break;
       if(original!==sea.items){toast('新番表已更新，请重新选择');break;}
       const added=candidates.map(addSeasonItem).filter(Boolean);
       save();render();
@@ -2934,7 +3040,7 @@ document.addEventListener('click',async function(e){
     case 'runDiagnostics':
       if(desktop)try{
         const r=await desktop.diagnostics();
-        $('diagnosticResult').textContent=[(r.platform==='win32'?'Windows':r.platform)+' '+r.arch,'Electron '+r.electron,'通知'+(r.notifications?'可用':'不可用'),'数据目录：'+r.dataPath].join(' · ');
+        $('diagnosticResult').textContent=[(r.platform==='win32'?'Windows':r.platform)+' '+r.arch,r.webview?'WebView2 '+r.webview:'Electron '+r.electron,'通知'+(r.notifications?'可用':'不可用'),'数据目录：'+r.dataPath].join(' · ');
       }catch(e){toast('检查失败：'+e.message)}
       break;
     case 'openLogs':
@@ -2950,7 +3056,7 @@ document.addEventListener('click',async function(e){
     case 'autostart':
       if(desktop) desktop.getState().then(function(s){ return desktop.setAutostart(!s.autostart); }).then(function(){ refreshDesktopState(); });
       break;
-    case 'openData': if(desktop) desktop.openDataFolder(); break;
+    case 'openData': if(desktop&&!await desktop.openDataFolder())toast('无法打开数据目录'); break;
     case 'import': $('fileInput').click(); break;
     case 'clear': if(await decide('清空全部番剧与观看记录？','清空前会自动备份，可在设置中还原。','清空记录')==='ok'){ var previous=tasks; tasks=tasks.filter(t=>!isAnimeRecord(t)); save(true); render(); toast('已清空，可从设置中的自动备份还原','撤销',function(){tasks=previous;save();render();}); } break;
   }
@@ -2963,12 +3069,8 @@ $('seaQuarter').addEventListener('change',function(){ sea.quarter=this.value; lo
 $('seaQ').addEventListener('input',function(){ sea.q=this.value.trim(); rememberFilters(); renderSeason(); });
 $('seaHideAdded').addEventListener('change',function(){ sea.hideAdded=this.checked; rememberFilters(); renderSeason(); });
 // 重复选项变化
-$('fRepType').addEventListener('change',function(){
-  var t=editing.task;
-  t.repeat=Object.assign(t.repeat||{},{type:this.value});
-  renderRepOpts();
-});
-$('fEndMode').addEventListener('change',renderRepOpts);
+$('fRepType').addEventListener('change',renderRepOpts);
+$('fEndMode').addEventListener('change',updateEndFields);
 $('fRepOpts').addEventListener('input',updateSummary);
 $('fRepOpts').addEventListener('change',function(){
   if($('fMonthMode')) renderRepOpts(); else updateSummary();
@@ -2976,6 +3078,7 @@ $('fRepOpts').addEventListener('change',function(){
 $('fTitle').addEventListener('keydown',function(e){ if(e.key==='Enter') saveTask(); });
 $('btnDelete').addEventListener('click',function(){ if(editing&&editing.task) deleteTask(editing.task.id); });
 $('sideScrim').addEventListener('click',function(){ $('sidebar').classList.remove('show'); });
+$('btnSideClose')?.addEventListener('click',function(){ $('sidebar').classList.remove('show'); });
 $('resScrim').addEventListener('click',closeResModal);
 $('scrim').addEventListener('click',closeDrawer);
 $('setScrim').addEventListener('click',closeSettings);
@@ -3008,10 +3111,12 @@ $('swTop').addEventListener('change',function(){
 $('swAuto').addEventListener('change',function(){
   if(!desktop) return;
   var on=this.checked;
+  this.disabled=true;
   desktop.setAutostart(on).then(function(val){
     refreshDesktopState();
+    if(val!==on)return toast('无法修改开机自启，请检查 Windows 启动设置。');
     toast(val?'登录 Windows 后，追番本会在后台启动':'已关闭开机自启');
-  });
+  }).catch(()=>{refreshDesktopState();toast('无法修改开机自启');}).finally(()=>{this.disabled=false;});
 });
 $('swDaily').addEventListener('change',function(){
   settings.dailySummary=this.checked; save(); applySettingsUI(); pushNotifySchedule();

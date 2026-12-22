@@ -26,9 +26,9 @@ function stripTags(s) { return String(s || '').replace(/<[^>]*>/g, '').replace(/
 function parseSearchPage(html, base) {
   const out = [];
   const seen = {};
+  // 蜜柑在浏览器内分页，后续页的隐藏行也在同一份 HTML 中。
   const rows = String(html || '').split('js-search-results-row');
   rows.forEach((chunk) => {
-    if (out.length >= 40) return;
     const m = /data-magnet="([^"]+)"/.exec(chunk);
     if (!m) return;
     const magnet = decodeEntities(m[1]);
@@ -54,7 +54,7 @@ async function searchResource(keyword, opts) {
     try {
       const html = await getText(url, o.timeoutMs || 15000);
       const list = parseSearchPage(html, base);
-      if (list.length) return { ok: true, site: base, list: list.slice(0, o.pageSize || 20), error: '' };
+      if (list.length) return { ok: true, site: base, list: o.pageSize ? list.slice(0, o.pageSize) : list, error: '' };
       lastErr = '没有搜到结果';
     } catch (e) {
       lastErr = String((e && e.message) || e);

@@ -1,0 +1,107 @@
+const {fetchText}=require('./netproxy')
+const {decodeEntities}=require('./mikan')
+const episodes=require('../episodes')
+const mirror='https://mikanani.kas.pub'
+const official='https://mikanani.me'
+const hosts=[official,mirror,'https://mikanime.tv']
+
+function feeds(tree){
+  return Object.values(tree).flatMap(x=>!x||typeof x!=='object'?[]:typeof x.url==='string'?[x.url]:feeds(x))
+}
+function identity(url){
+  try{
+    const u=new URL(url)
+    if(hosts.includes(u.origin)&&u.pathname.toLowerCase()==='/rss/bangumi'){
+      const p=new URLSearchParams(u.search.toLowerCase())
+      return p.get('bangumiid')+'-'+p.get('subgroupid')
+    }
+  }catch{}
+}
+function parse(html,hash,base){
+  const body=decodeEntities(html)
+  const link=body.match(/href=["']\/Home\/Bangumi\/(\d+)#(\d+)["'][^>]*>([^<]+)<\/a>/i)
+  const release=body.match(/<title>\s*([^<>]+?)\s*-\s*Mikan Project\s*<\/title>/i)?.[1]
+  if(!link||!release||!body.toLowerCase().includes('urn:btih:'+hash))throw Error('蜜柑未提供这部番的字幕组信息。')
+  const [,id,groupId,title]=link
+  const key=id+'-'+groupId
+  const url=base+'/RSS/Bangumi?bangumiId='+id+'&subgroupid='+groupId
+  if(!body.toLowerCase().includes(new URL(url).search.toLowerCase()))throw Error('蜜柑订阅地址与字幕组不一致。')
+  return {title:title.trim(),group:episodes.describe(release).group,key,url}
+}
+const applies=(rule,url)=>rule.affectedFeeds?.includes(url)
+function articles(tree,url){
+  for(const x of Object.values(tree)){
+    if(!x||typeof x!=='object')continue
+    const found=x.url?(x.url===url?x.articles:null):articles(x,url)
+    if(found)return Object.values(found)
+  }
+}
+async function releases(url,existing,get){
+  if(existing){
+    const rows=await get('rss/items?withData=true').then(tree=>articles(tree,url)).catch(()=>[])
+    if(rows?.length)return rows.map(a=>({title:a.title,hash:a.link?.match(/[a-f0-9]{40}/i)?.[0]})).filter(a=>a.title)
+  }
+  const xml=await fetchText(url,{timeoutMs:5000})
+  return Array.from(xml.matchAll(/<item\b[^>]*>([\s\S]*?)<\/item>/gi),([,item])=>({
+    title:decodeEntities(item.match(/<title>([\s\S]*?)<\/title>/i)?.[1]?.replace(/^<!\[CDATA\[|\]\]>$/g,'')||''),
+    hash:item.match(/Episode\/([a-f0-9]{40})/i)?.[1]
+  })).filter(a=>a.title)
+}
+async function preview(hash,get){
+  if(!/^[a-f0-9]{40}$/.test(hash))throw Error('无效的资源编号')
+  const [items,rules]=await Promise.all([get('rss/items'),get('rss/rules')])
+  const urls=feeds(items)
+  const base=urls.some(u=>u.startsWith(mirror+'/RSS/Bangumi?'))?mirror:official
+  let plan
+  for(const site of new Set([base,official,'https://mikanime.tv'])){
+    try{
+      plan=parse(await fetchText(site+'/Home/Episode/'+hash,{timeoutMs:6000}),hash,base)
+      break
+    }catch{}
+  }
+  if(!plan)throw Error('无法读取蜜柑番剧信息，请稍后重试。')
+  const existing=urls.find(u=>identity(u)===plan.key)
+  const choices=Object.entries(rules).filter(([,r])=>r.enabled).map(([name,r])=>({
+    name,regex:r.useRegex,smart:r.smartFilter,ignore:r.ignoreDays,linked:applies(r,existing||plan.url),include:r.mustContain,exclude:r.mustNotContain,episode:r.episodeFilter
+  }))
+  const entries=await releases(existing||plan.url,existing,get).catch(()=>[])
+  return {...plan,existing:!!existing,choices,entries,names:Object.keys(rules)}
+}
+async function subscribe(plan,name,get,post,draft){
+  if(draft){
+    if(typeof name!=='string'||!name.trim()||name.length>64||name!==name.trim()||/[\\/\x00-\x1f]/.test(name)
+      ||[draft.include,draft.exclude].some(v=>typeof v!=='string'||v.length>160||/[?*|\[\]]/.test(v)))throw Error('请检查规则名称和关键词。')
+  }
+  const pref=await get('app/preferences')
+  if(!pref.rss_processing_enabled||name&&!pref.rss_auto_downloading_enabled)
+    throw Error('请先在 qB 开启 RSS 和所需的自动下载功能。')
+  const find=async()=>feeds(await get('rss/items')).find(u=>identity(u)===plan.key)
+  const read=async(creating=false)=>{
+    const rules=await get('rss/rules')
+    if(creating){
+      if(Object.keys(rules).some(n=>n.toLowerCase()===name.toLowerCase()))throw Error('已有同名规则，请换个名字。')
+      return {enabled:true,mustContain:draft.include.trim(),mustNotContain:draft.exclude.trim(),useRegex:false,affectedFeeds:[]}
+    }
+    if(!Object.hasOwn(rules,name)||!rules[name].enabled||!Array.isArray(rules[name].affectedFeeds))throw Error('所选规则已改变，请重新打开订阅。')
+    return rules[name]
+  }
+  if(name)await read(draft)
+  let url=await find()
+  if(!url){
+    try{await post('rss/addFeed',{url:plan.url,path:''})}
+    catch(e){if(!await find())throw e}
+    url=await find()
+    if(!url)throw Error('qB 尚未确认添加订阅，请检查 RSS 列表。')
+  }
+  if(!name)return '已订阅整部番，未添加下载规则。'
+  const rule=await read(draft)
+  if(applies(rule,url))return '已订阅，规则「'+name+'」已关联。'
+  const updated={...rule,affectedFeeds:[...rule.affectedFeeds,url]}
+  try{
+    await post('rss/setRule',{ruleName:name,ruleDef:JSON.stringify(updated)})
+    const saved=await read()
+    if(!updated.affectedFeeds.every(u=>applies(saved,u)))throw Error('请检查 qB 规则。')
+  }catch(e){throw Error('已订阅，关联规则未确认。'+e.message)}
+  return '已订阅整部番，已关联「'+name+'」。'
+}
+module.exports={preview,subscribe,parse}

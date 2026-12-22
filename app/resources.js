@@ -3,7 +3,7 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
   const fields=['group','lang','quality','ep']
   const labels=['全部字幕组','全部字幕','全部清晰度','全部集数']
   const pending=new Set()
-  let state,previous
+  let state,previous,rssBusy=false
   function reset(target=0,alternatives=false){
     let prefs={}
     try{prefs=JSON.parse(localStorage.getItem('resourceFilters')||'{}')||{}}catch{}
@@ -159,6 +159,12 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
   function render(){
     const s=state,all=[...s.rows.values()]
     s.queuedEpisodes=new Set(all.filter(r=>s.queue.has(r.hash)||s.jobsByHash.has(r.hash)||pending.has(r.hash)).map(r=>r.ep))
+    const rss=$('resRSS')
+    const candidates=all.filter(r=>r.sources.has('蜜柑')&&r.raw&&(!s.filters.group||r.group===s.filters.group))
+    s.rssTarget=s.filters.group?candidates[0]:null
+    rss.hidden=!desktop?.subscribeRSS||!all.some(r=>r.sources.has('蜜柑'))
+    rss.disabled=rssBusy||s.connection!=='qB 已连接'
+    rss.textContent=rssBusy?'处理中…':'整部订阅 RSS'
     $('resMore').hidden=!s.more
     $('resMore').disabled=s.sources['Anime Garden']==='搜索中'
     $('resFilters').hidden=!all.length
@@ -233,8 +239,283 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
     }
     if(mode){state.modeChosen=true;state.mode=mode;box.scrollTop=0;render();return}
     if(!op)return
-    const s=state,r=s.rows.get(el.closest('article').dataset.hash)
+    const s=state,r=op==='rss'?s.rssTarget:s.rows.get(el.closest('article').dataset.hash)
     el.closest('[popover]')?.hidePopover()
+    if(op==='rss'){
+      if(rssBusy)return
+      if(!r){
+        toast(s.filters.group?'该组没有可用的蜜柑单集，请换一个字幕组。':'请先在上方选择字幕组')
+        $('groupFilter').focus()
+        return
+      }
+      rssBusy=true
+      render()
+      try{
+        const plan=await desktop.subscribeRSS(r.hash)
+        if(state!==s||s.rssTarget?.hash!==r.hash)return
+        if(plan.error)return toast(plan.error)
+        if($('decision').open)return
+        const field=document.createElement('section')
+        field.className='rss-editor'
+        const entries=plan.entries||[]
+        const groupName=plan.group||r.group||''
+        const existingNames=new Set((plan.names||[]).map(n=>n.toLowerCase()))
+        const shortTitle=(plan.title||'').replace(/[\\/:*?"<>|]/g,'').trim().slice(0,18)||'追番'
+        const versionMap=new Map()
+        for(const a of entries){
+          const v=episodes.rssVersion(a.title)
+          versionMap.set(v,(versionMap.get(v)||0)+1)
+        }
+        const versionList=[...versionMap.entries()]
+        const makeRuleName=ver=>{
+          const tag=ver.replace(/\s*·\s*/g,'').replace(/分辨率未标明|字幕未标明/g,'').trim()
+          const base=(shortTitle+(tag?' · '+tag:'')).slice(0,60)
+          if(!existingNames.has(base.toLowerCase()))return base
+          for(let i=2;i<99;i++){
+            const cand=(base.slice(0,55)+' '+i)
+            if(!existingNames.has(cand.toLowerCase()))return cand
+          }
+          return base
+        }
+        const versionKeywords=ver=>{
+          return ver.split('·').map(x=>x.trim()).filter(x=>x&&x!=='字幕未标明'&&x!=='分辨率未标明'&&x!=='无字幕').join(' ')
+        }
+        const pickDefaultVersion=()=>{
+          if(!versionList.length)return ''
+          const lang=s.filters?.lang||''
+          const qual=(s.filters?.quality||'').toLowerCase()
+          const score=v=>{
+            let sc=0
+            if(lang==='简中'&&/简/.test(v))sc+=3
+            else if(lang==='繁中'&&/繁/.test(v))sc+=3
+            else if(lang==='简繁'&&/简.*繁|繁.*简/.test(v))sc+=3
+            if(qual&&v.toLowerCase().includes(qual))sc+=2
+            return sc
+          }
+          return [...versionList].sort((a,b)=>score(b[0])-score(a[0]))[0][0]
+        }
+
+        const meta=document.createElement('div')
+        meta.className='rss-meta'
+        meta.textContent=(entries.length?'当前 RSS 共 '+entries.length+' 条单集':'暂时读不到 RSS 单集列表')+(plan.existing?' · 已在 qB 中订阅':'')
+        field.append(meta)
+
+        // Mode cards
+        let mode=plan.existing?'existing':(versionList.length?'auto':'only')
+        if(plan.existing&&!plan.choices.length)mode='only'
+        let pickedVersion=pickDefaultVersion()
+
+        const modes=document.createElement('div')
+        modes.className='rss-modes'
+        const mkMode=(key,title,desc)=>{
+          const btn=document.createElement('button')
+          btn.type='button'
+          btn.className='rss-mode'
+          btn.dataset.mode=key
+          const strong=document.createElement('strong')
+          strong.textContent=title
+          const small=document.createElement('span')
+          small.textContent=desc
+          btn.append(strong,small)
+          btn.addEventListener('click',()=>{mode=key;refresh()})
+          return btn
+        }
+        const mAuto=mkMode('auto','订阅并自动下载（推荐）','选好版本后，以后有新集会自动推送到 qB 下载')
+        const mOnly=mkMode('only',plan.existing?'保持当前订阅不变':'仅订阅，不自动下载',plan.existing?'不修改 qB 已有下载规则':'只在 qB 里添加订阅源，需要时手动点下载')
+        const mExist=plan.choices.length?mkMode('existing','关联已有 qB 规则','复用你在 qB 中创建好的自动下载规则'):null
+        modes.append(mAuto,mOnly)
+        if(mExist)modes.append(mExist)
+        field.append(modes)
+
+        // Auto-download panel: clickable version chips + collapsible advanced inputs
+        const autoBox=document.createElement('div')
+        autoBox.className='rss-panel'
+        const chipsWrap=document.createElement('div')
+        chipsWrap.className='rss-chips'
+        const chipTitle=document.createElement('div')
+        chipTitle.className='rss-panel-label'
+        chipTitle.textContent='选择要自动下载的版本：'
+        const chipsRow=document.createElement('div')
+        chipsRow.className='rss-chip-row'
+        const chipButtons=[]
+        for(const [ver,cnt] of versionList){
+          const chip=document.createElement('button')
+          chip.type='button'
+          chip.className='rss-chip'
+          chip.dataset.ver=ver
+          chip.textContent=ver+'（'+cnt+'）'
+          chip.addEventListener('click',()=>{
+            pickedVersion=ver
+            name.value=makeRuleName(ver)
+            include.value=versionKeywords(ver)
+            exclude.value='合集'
+            refresh()
+          })
+          chipButtons.push(chip)
+          chipsRow.append(chip)
+        }
+        if(versionList.length){
+          chipsWrap.append(chipTitle,chipsRow)
+          autoBox.append(chipsWrap)
+        }
+
+        const adv=document.createElement('details')
+        adv.className='rss-adv'
+        if(!versionList.length)adv.open=true
+        const advSum=document.createElement('summary')
+        advSum.textContent='自定义规则名称与关键词'
+        const inputs=document.createElement('div')
+        inputs.className='rss-inputs'
+        inputs.innerHTML='<label>规则名称<input class="inp" maxlength="64" placeholder="例如 简日1080p"></label><label>必须包含<input class="inp" maxlength="160" placeholder="例如 简日 1080p"></label><label>必须不含<input class="inp" maxlength="160" placeholder="例如 合集"></label><small>多个关键词用空格隔开，留空表示不限。</small>'
+        const [name,include,exclude]=inputs.querySelectorAll('input')
+        if(pickedVersion){
+          name.value=makeRuleName(pickedVersion)
+          include.value=versionKeywords(pickedVersion)
+          exclude.value='合集'
+        }else{
+          name.value=makeRuleName('')
+        }
+        adv.append(advSum,inputs)
+        autoBox.append(adv)
+        field.append(autoBox)
+
+        // Existing rule selector panel
+        const existBox=document.createElement('div')
+        existBox.className='rss-panel'
+        const existLabel=document.createElement('div')
+        existLabel.className='rss-panel-label'
+        existLabel.textContent='选择要关联的已有规则：'
+        const select=document.createElement('select')
+        select.className='inp'
+        select.style.cssText='width:100%'
+        select.setAttribute('aria-label','qB 自动下载规则')
+        for(const c of plan.choices){
+          const detail=[c.include&&'包含 '+c.include,c.exclude&&'排除 '+c.exclude,c.episode].filter(Boolean).join(' · ')
+          select.add(new Option(c.name+(c.linked?'（已关联）':'')+(detail?' · '+detail:''),c.name))
+        }
+        if(plan.choices.length)existBox.append(existLabel,select)
+        field.append(existBox)
+
+        // Live preview card
+        const preview=document.createElement('section')
+        preview.className='rss-preview'
+        preview.setAttribute('aria-live','polite')
+        field.append(preview)
+
+        const mkBadge=(text,cls)=>{
+          const el=document.createElement('span')
+          el.className='rss-badge '+cls
+          el.textContent=text
+          return el
+        }
+        const mkVerTags=(rows,cls)=>{
+          const wrap=document.createElement('div')
+          wrap.className='rss-ver-tags'
+          const uniq=[...new Set(rows.map(a=>episodes.rssVersion(a.title)))]
+          for(const v of uniq){
+            const t=document.createElement('span')
+            t.className='rss-ver-tag '+cls
+            t.textContent=v
+            wrap.append(t)
+          }
+          return wrap
+        }
+
+        const advanced=x=>x.regex||x.episode||/[?*|\[\]]/.test((x.include||'')+(x.exclude||''))
+        const refresh=()=>{
+          mAuto.classList.toggle('active',mode==='auto')
+          mOnly.classList.toggle('active',mode==='only')
+          if(mExist)mExist.classList.toggle('active',mode==='existing')
+          for(const b of chipButtons)b.classList.toggle('active',b.dataset.ver===pickedVersion)
+
+          autoBox.hidden=mode!=='auto'
+          existBox.hidden=mode!=='existing'
+
+          const okBtn=$('decisionOK')
+          okBtn.textContent=mode==='auto'?'订阅并自动下载':mode==='existing'?'订阅并关联规则':(plan.existing?'确定':'仅订阅')
+          okBtn.classList.toggle('primary',true)
+
+          const c=mode==='auto'?{include:include.value.trim(),exclude:exclude.value.trim()}:mode==='existing'?plan.choices.find(x=>x.name===select.value):null
+          const invalid=mode==='auto'&&(!name.value.trim()||/[\\/]/.test(name.value)||existingNames.has(name.value.trim().toLowerCase())||/[?*|\[\]]/.test(include.value+exclude.value))
+          okBtn.disabled=invalid||(mode==='existing'&&!select.value)
+
+          preview.replaceChildren()
+          const head=document.createElement('div')
+          head.className='rss-preview-head'
+
+          if(invalid){
+            head.append(mkBadge(!name.value.trim()?'请填写规则名称':'规则名已存在或关键词含特殊字符','warn'))
+            preview.append(head)
+            return
+          }
+          if(mode==='only'){
+            head.append(mkBadge('仅添加订阅 · 不自动下载','muted'))
+            preview.append(head)
+            if(entries.length)preview.append(mkVerTags(entries,'neutral'))
+            const tip=document.createElement('div')
+            tip.className='rss-preview-note'
+            tip.textContent='qB 不会自动下载旧集或新集；之后需要下载时可以手动点单集或再来关联规则。'
+            preview.append(tip)
+            return
+          }
+          if(!entries.length){
+            head.append(mkBadge('暂时读不到订阅内容，无法预览','muted'))
+            preview.append(head)
+            return
+          }
+          if(c&&advanced(c)){
+            head.append(mkBadge('高级规则','muted'))
+            preview.append(head)
+            const tip=document.createElement('div')
+            tip.className='rss-preview-note'
+            tip.textContent='该规则包含正则或集数过滤，请在 qB 的 RSS 下载器中查看匹配结果。'
+            preview.append(tip)
+            return
+          }
+          const matched=c?entries.filter(a=>episodes.rssMatches(a.title,c)):[]
+          const skipped=entries.filter(a=>!matched.includes(a))
+          head.append(mkBadge('将会自动下载 '+matched.length+' / '+entries.length+' 条',matched.length?'ok':'warn'))
+          preview.append(head)
+          if(matched.length){
+            const row1=document.createElement('div')
+            row1.className='rss-preview-row'
+            const l1=document.createElement('span')
+            l1.className='rss-preview-lbl'
+            l1.textContent='匹配'
+            row1.append(l1,mkVerTags(matched,'match'))
+            preview.append(row1)
+          }
+          if(skipped.length){
+            const row2=document.createElement('div')
+            row2.className='rss-preview-row'
+            const l2=document.createElement('span')
+            l2.className='rss-preview-lbl'
+            l2.textContent='跳过'
+            row2.append(l2,mkVerTags(skipped,'skip'))
+            preview.append(row2)
+          }
+          const tip=document.createElement('div')
+          tip.className='rss-preview-note warn'
+          tip.textContent='注意：确认后，qB 也会自动下载符合条件的已发布旧集。'
+          preview.append(tip)
+        }
+        field.addEventListener('input',refresh)
+        select.addEventListener('change',refresh)
+        refresh()
+        $('decisionBody').after(field)
+        let ok
+        try{
+          ok=await decide((plan.existing?'管理订阅':'整部订阅')+' · '+groupName,'《'+plan.title+'》',mode==='auto'?'订阅并自动下载':'确认')
+        }finally{field.remove();$('decisionOK').disabled=false}
+        if(ok!=='ok'||state!==s||(plan.existing&&mode==='only'))return
+        const payload=mode==='auto'?{rule:name.value.trim(),draft:{include:include.value.trim(),exclude:exclude.value.trim()}}:mode==='existing'?{rule:select.value}:{rule:''}
+        const result=await desktop.subscribeRSS(r.hash,payload)
+        toast(result.status||result.error)
+        library()?.refresh(true)
+      }catch{toast('无法确认订阅状态，请检查 qB 的 RSS 列表。')}
+      finally{rssBusy=false;if(state)render()}
+      return
+    }
     if(op==='link')return openUrl(r.href)
     if(op==='copy'){
       try{await navigator.clipboard.writeText(r.magnet);toast('磁链已复制')}catch{toast('复制失败，请检查剪贴板')}
@@ -251,7 +532,7 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
     try{
       const result=await desktop.addResource(r.magnet)
       if(result.status){
-        if(state){
+        if(state===s){
           state.queueRequest=null
           state.queue.set(r.hash,result.status)
         }
