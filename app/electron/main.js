@@ -107,7 +107,7 @@ function createMain() {
     show: false,
     autoHideMenuBar: true,
     backgroundColor: '#f5f6fa',
-    title: '追番本新版',
+    title: '追番本',
     icon: iconPath(),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

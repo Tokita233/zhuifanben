@@ -1,4 +1,4 @@
-﻿Unicode true
+Unicode true
 XPStyle on
 ManifestDPIAware true
 SetCompressor /SOLID lzma
@@ -10,16 +10,16 @@ SetFont "Microsoft YaHei UI" 9
 !include "LogicLib.nsh"
 !include "nsDialogs.nsh"
 
-!define APP_NAME "追番本轻量版"
+!define APP_NAME "追番本"
 !define APP_VERSION "3.0.0"
-!define APP_EXE "追番本轻量版.exe"
-!define UNINSTALL_EXE "卸载追番本轻量版.exe"
+!define APP_EXE "追番本.exe"
+!define UNINSTALL_EXE "卸载追番本.exe"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\ZhuifanbenLite"
-!define SRC_DIR "e:\Anitgravity\追番本\_pkg_3.0.0-preview.5"
-!define QB_DIR "e:\Anitgravity\追番本\_tools\qb-portable"
-!define TOOLS_DIR "e:\Anitgravity\追番本\_tools"
+!define SRC_DIR "..\..\final300"
+!define QB_DIR "..\..\original300\qBittorrent"
+!define TOOLS_DIR "."
 !define ICON_FILE "${SRC_DIR}\app\electron\assets\icon.ico"
-!define OUT_FILE "e:\Anitgravity\追番本\追番本轻量版-3.0.0-win-x64-安装-含qB.exe"
+!define OUT_FILE "..\..\追番本-3.0.0-win-x64-安装-含qB.exe"
 !define WEBVIEW2_GUID "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 !define WEBVIEW2_URL "https://developer.microsoft.com/microsoft-edge/webview2/"
 
@@ -34,6 +34,7 @@ ShowUninstDetails hide
 BrandingText " "
 
 VIProductVersion "3.0.0.0"
+VIAddVersionKey "LegalCopyright" "风之语、有心"
 VIAddVersionKey "ProductName" "${APP_NAME}"
 VIAddVersionKey "FileDescription" "${APP_NAME} · Windows x64 安装程序（可选目录 · 初始配置 · 内置 qBittorrent）"
 VIAddVersionKey "FileVersion" "${APP_VERSION}"
@@ -55,7 +56,7 @@ VIAddVersionKey "ProductVersion" "${APP_VERSION}"
 !define MUI_INSTFILESPAGE_ABORTHEADER_TEXT "安装已中止"
 !define MUI_INSTFILESPAGE_ABORTHEADER_SUBTEXT "安装未能完成，请重试"
 
-!define MUI_WELCOMEPAGE_TITLE "追番本轻量版"
+!define MUI_WELCOMEPAGE_TITLE "追番本"
 !define MUI_WELCOMEPAGE_TITLE_3LINES
 !define MUI_WELCOMEPAGE_TEXT "版本 ${APP_VERSION} · Windows x64$\r$\n$\r$\n本向导支持：$\r$\n· 自定义软件安装目录（如 D:\日常软件\追番本）$\r$\n· 预配置番剧文件夹与默认播放器路径$\r$\n· 自动检测本机 qBittorrent，缺失时一键安装便携版 qB"
 
@@ -508,13 +509,31 @@ Section "Main"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "QuietUninstallString" '"$INSTDIR\${UNINSTALL_EXE}" /S'
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
+  ReadRegStr $1 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "ZhuifanbenLite"
+  ${If} $1 == '"$INSTDIR\追番本轻量版.exe" --silent'
+    WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "ZhuifanbenLite" '"$INSTDIR\追番本.exe" --silent'
+  ${EndIf}
+  Delete "$SMPROGRAMS\追番本轻量版.lnk"
+  Delete "$DESKTOP\追番本轻量版.lnk"
+  Delete "$INSTDIR\追番本轻量版.exe"
+  Delete "$INSTDIR\追番本轻量版.dll"
+  Delete "$INSTDIR\追番本轻量版.deps.json"
+  Delete "$INSTDIR\追番本轻量版.runtimeconfig.json"
+  Delete "$INSTDIR\卸载追番本轻量版.exe"
   DetailPrint "安装完成。"
 SectionEnd
 
 Section "Uninstall"
+  ReadRegStr $1 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "ZhuifanbenLite"
+  ${If} $1 == '"$INSTDIR\追番本.exe" --silent'
+    DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "ZhuifanbenLite"
+  ${EndIf}
   Delete "$SMPROGRAMS\${APP_NAME}.lnk"
   Delete "$SMPROGRAMS\qBittorrent（追番本内置）.lnk"
   Delete "$DESKTOP\${APP_NAME}.lnk"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
-  RMDir /r "$INSTDIR"
+  !include "remove-files.nsh"
+  Delete "$INSTDIR\${UNINSTALL_EXE}"
+  RMDir "$INSTDIR"
 SectionEnd
+

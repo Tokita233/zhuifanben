@@ -1,0 +1,1 @@
+<Project><Target Name="PinReleaseRuntimes" BeforeTargets="ProcessFrameworkReferences"><ItemGroup><FrameworkReference Condition="'%(FrameworkReference.Identity)' == 'Microsoft.NETCore.App' Or '%(FrameworkReference.Identity)' == 'Microsoft.WindowsDesktop.App'"><RuntimeFrameworkVersion>8.0.34</RuntimeFrameworkVersion></FrameworkReference></ItemGroup></Target></Project>

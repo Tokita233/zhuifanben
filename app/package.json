@@ -1,6 +1,6 @@
 {
   "name": "local-todo-library",
-  "productName": "追番本轻量版",
+  "productName": "追番本",
   "version": "3.0.0",
   "description": "查看新番排期，跟踪下载和观看进度。",
   "main": "electron/main.js",
