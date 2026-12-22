@@ -35,10 +35,16 @@ $dl = [pscustomobject]@{
   player = $player
   qb = $qb
 }
-$data.settings | Add-Member -NotePropertyName downloads -NotePropertyValue $dl -Force
-$json = $data | ConvertTo-Json -Depth 20
-[System.IO.File]::WriteAllText($file, $json, [System.Text.UTF8Encoding]::new($false))
-
+$old=$data.settings.downloads
+if($old.root -cne $root -or $old.player -cne $player -or $old.qb -cne $qb){
+  if(!$old){$data.settings | Add-Member -NotePropertyName downloads -NotePropertyValue $dl -Force}
+  else{foreach($k in 'root','player','qb'){$old|Add-Member -NotePropertyName $k -NotePropertyValue $dl.$k -Force}}
+  $json=$data | ConvertTo-Json -Depth 64
+  $tmp=$file+'.'+[guid]::NewGuid().ToString('N')+'.tmp'
+  [IO.File]::WriteAllText($tmp,$json,[Text.UTF8Encoding]::new($false))
+  if([IO.File]::Exists($file)){[IO.File]::Replace($tmp,$file,$file+'.before-install.bak')}
+  else{[IO.File]::Move($tmp,$file)}
+}
 # Ensure anime download directory exists
 if ($root -and -not (Test-Path -LiteralPath $root)) {
   try { New-Item -ItemType Directory -Force -Path $root | Out-Null } catch {}

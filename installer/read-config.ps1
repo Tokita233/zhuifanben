@@ -1,0 +1,16 @@
+﻿param([string]$Out)
+$ErrorActionPreference='Stop'
+$file=Join-Path $env:LOCALAPPDATA 'ZhuifanbenLite\todos.json'
+$lines=@('[Settings]')
+if(Test-Path -LiteralPath $file){
+ $data=Get-Content -LiteralPath $file -Raw -Encoding utf8|ConvertFrom-Json
+ if(!$data){throw 'Invalid settings'}
+ foreach($key in 'root','player','qb'){
+  $v=[string]$data.settings.downloads.$key
+  if(!$v.Trim()){continue}
+  if($v.Length -gt 1000 -or $v -match '[\x00-\x1f]'){throw 'Invalid setting'}
+  $lines+="$key=$v"
+ }
+}
+if(Get-Process qbittorrent -ErrorAction SilentlyContinue){$lines+='running=1'}
+[IO.File]::WriteAllLines($Out,[string[]]$lines,[Text.Encoding]::Unicode)

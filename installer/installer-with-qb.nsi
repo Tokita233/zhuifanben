@@ -342,6 +342,37 @@ Function .onInit
     StrCpy $InstallQb "1"
   ${EndIf}
 
+  InitPluginsDir
+  File /oname=$PLUGINSDIR\read-config.ps1 "read-config.ps1"
+  nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\read-config.ps1" -Out "$PLUGINSDIR\saved.ini"'
+  Pop $0
+  Pop $1
+  StrCmp $0 0 readok
+    MessageBox MB_OK|MB_ICONSTOP "无法读取原有配置。为避免覆盖，安装已停止。" /SD IDOK
+    Abort
+  readok:
+  ReadINIStr $0 "$PLUGINSDIR\saved.ini" "Settings" "root"
+  StrCmp $0 "" +2
+    StrCpy $AnimeRoot $0
+  ReadINIStr $0 "$PLUGINSDIR\saved.ini" "Settings" "player"
+  StrCmp $0 "" no_player
+    StrCpy $PlayerExe $0
+    StrCpy $PlayerNote "（沿用上次设置）"
+    IfFileExists "$PlayerExe" no_player
+    StrCpy $PlayerNote "（原路径暂不可用，请确认）"
+  no_player:
+  ReadINIStr $0 "$PLUGINSDIR\saved.ini" "Settings" "qb"
+  StrCmp $0 "" check_running
+    StrCpy $QbUrl $0
+    StrCpy $InstallQb "0"
+    StrCmp $QbDetected "1" check_running
+    StrCpy $QbDetected "saved"
+  check_running:
+  ReadINIStr $0 "$PLUGINSDIR\saved.ini" "Settings" "running"
+  StrCmp $0 "1" 0 done_read
+    StrCpy $QbDetected "1"
+    StrCpy $InstallQb "0"
+  done_read:
   ; Check Microsoft Edge WebView2 Runtime
   Var /GLOBAL WV2Ver
   StrCpy $WV2Ver ""
@@ -427,7 +458,7 @@ Function SetupPageCreate
   ${If} $QbDetected == "1"
     ${NSD_CreateLabel} 0 115u 100% 24u "已检测到本机存在 qBittorrent，默认跳过重复安装。若勾选便携版，将自动预配免登录 Web UI、RSS 与上面的番剧目录。"
   ${Else}
-    ${NSD_CreateLabel} 0 115u 100% 24u "未检测到本机 qBittorrent，推荐勾选：装完即开启免登录 Web UI、RSS 自动下载，并将默认保存路径设为上面的番剧目录。"
+    ${NSD_CreateLabel} 0 115u 100% 24u "若已配置 qBittorrent，无需重复安装。首次使用可勾选内置版，自动配置 Web UI 和 RSS 下载。"
   ${EndIf}
   Pop $0
 
@@ -495,6 +526,8 @@ Section "Main"
   nsExec::ExecToLog 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\save-config.ps1"'
   Pop $0
 
+  StrCmp $0 0 +2
+    Abort "保存配置失败，请检查数据目录权限。"
   DetailPrint "正在创建卸载程序与快捷方式..."
   WriteUninstaller "$INSTDIR\${UNINSTALL_EXE}"
   CreateShortcut "$SMPROGRAMS\${APP_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\app\electron\assets\icon.ico" 0
@@ -536,4 +569,5 @@ Section "Uninstall"
   Delete "$INSTDIR\${UNINSTALL_EXE}"
   RMDir "$INSTDIR"
 SectionEnd
+
 
