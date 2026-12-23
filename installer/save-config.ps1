@@ -50,7 +50,48 @@ if ($root -and -not (Test-Path -LiteralPath $root)) {
   try { New-Item -ItemType Directory -Force -Path $root | Out-Null } catch {}
 }
 
-# 2. If built-in portable qBittorrent was installed, write pre-configured qBittorrent.ini (native 5.x format)
+# Detect Windows system proxy (HTTP or SOCKS5) with env fallback
+function Get-SystemProxy {
+  try {
+    $inet = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -ErrorAction SilentlyContinue
+    if ($inet -and $inet.ProxyEnable -eq 1 -and $inet.ProxyServer) {
+      $srv = ([string]$inet.ProxyServer).Trim()
+      $type = 'HTTP'
+      if ($srv -match '(?:^|;)https?=([^;]+)') {
+        $srv = $Matches[1].Trim()
+      } elseif ($srv -match '(?:^|;)socks=([^;]+)') {
+        $srv = $Matches[1].Trim()
+        $type = 'SOCKS5'
+      }
+      if ($srv -match '^(socks5h?|socks4|https?)://') {
+        if ($Matches[1] -like 'socks*') { $type = 'SOCKS5' }
+        $srv = $srv -replace '^(socks5h?|socks4|https?)://', ''
+      }
+      $srv = $srv.TrimEnd('/')
+      if ($srv -match '^([^:;\s]+):(\d+)$') {
+        $port = [int]$Matches[2]
+        if ($port -gt 0 -and $port -le 65535) {
+          return [pscustomobject]@{ Type = $type; Host = $Matches[1]; Port = $port }
+        }
+      }
+    }
+  } catch {}
+  foreach ($envVal in @($env:HTTPS_PROXY, $env:HTTP_PROXY, $env:ALL_PROXY)) {
+    if (-not $envVal) { continue }
+    $raw = $envVal.Trim()
+    $type = if ($raw -match '^socks') { 'SOCKS5' } else { 'HTTP' }
+    $stripped = ($raw -replace '^[a-z0-9]+://', '').TrimEnd('/')
+    if ($stripped -match '^([^:/\s]+):(\d+)$') {
+      $port = [int]$Matches[2]
+      if ($port -gt 0 -and $port -le 65535) {
+        return [pscustomobject]@{ Type = $type; Host = $Matches[1]; Port = $port }
+      }
+    }
+  }
+  return $null
+}
+
+# 2. If built-in portable qBittorrent was installed, write/update qBittorrent.ini (native 5.x format)
 if ($env:ZFB_INSTALL_QB -eq '1' -and $env:ZFB_INSTDIR) {
   $qbCfgDir = Join-Path $env:ZFB_INSTDIR 'qBittorrent\profile\qBittorrent\config'
   if (-not (Test-Path -LiteralPath $qbCfgDir)) {
@@ -64,38 +105,27 @@ if ($env:ZFB_INSTALL_QB -eq '1' -and $env:ZFB_INSTDIR) {
     if ($u.Port -gt 0) { $qbPort = $u.Port }
   } catch {}
 
-  # Detect Windows System Proxy (for RSS/Misc ONLY; keep BitTorrent direct so P2P never burns VPN quota)
-  $proxyBlock = @"
+  $sysProxy = Get-SystemProxy
+  if ($sysProxy) {
+    $proxyBlock = @"
+[Network]
+Proxy\HostnameLookupEnabled=true
+Proxy\IP=$($sysProxy.Host)
+Proxy\Port=$($sysProxy.Port)
+Proxy\Profiles\BitTorrent=false
+Proxy\Profiles\Misc=true
+Proxy\Profiles\RSS=true
+Proxy\Type=$($sysProxy.Type)
+"@
+  } else {
+    $proxyBlock = @"
 [Network]
 Proxy\Profiles\BitTorrent=false
 Proxy\Profiles\Misc=true
 Proxy\Profiles\RSS=true
 Proxy\Type=None
 "@
-  try {
-    $inet = Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -ErrorAction SilentlyContinue
-    if ($inet -and $inet.ProxyEnable -eq 1 -and $inet.ProxyServer) {
-      $srv = [string]$inet.ProxyServer
-      if ($srv -match '(?:^|;)https?=([^;]+)') { $srv = $Matches[1] }
-      $srv = $srv -replace '^https?://', ''
-      if ($srv -match '^([^:;\s]+):(\d+)$') {
-        $pHost = $Matches[1]
-        $pPort = [int]$Matches[2]
-        if ($pPort -gt 0 -and $pPort -le 65535) {
-          $proxyBlock = @"
-[Network]
-Proxy\HostnameLookupEnabled=true
-Proxy\IP=$pHost
-Proxy\Port=$pPort
-Proxy\Profiles\BitTorrent=false
-Proxy\Profiles\Misc=true
-Proxy\Profiles\RSS=true
-Proxy\Type=HTTP
-"@
-        }
-      }
-    }
-  } catch {}
+  }
 
   if (-not (Test-Path -LiteralPath $qbIni)) {
     $nodeExe = Join-Path $env:ZFB_INSTDIR 'runtime\node.exe'
@@ -114,6 +144,9 @@ StartUpWindowState=Minimized
 
 [LegalNotice]
 Accepted=true
+
+[Meta]
+MigrationVersion=12
 
 $proxyBlock
 
@@ -140,5 +173,15 @@ Username=admin
 $hashLine
 "@
     [System.IO.File]::WriteAllText($qbIni, $iniContent, [System.Text.UTF8Encoding]::new($false))
+  } elseif ($sysProxy) {
+    # Upgrade path: existing qBittorrent.ini had no proxy set -> fill [Network] safely without touching torrents/RSS
+    $existing = Get-Content -LiteralPath $qbIni -Raw -Encoding UTF8
+    if ($existing -notmatch '\[Network\]') {
+      $existing = $existing.TrimEnd() + "`r`n`r`n" + $proxyBlock + "`r`n"
+      [System.IO.File]::WriteAllText($qbIni, $existing, [System.Text.UTF8Encoding]::new($false))
+    } elseif ($existing -match '(?m)^Proxy\\Type=None\s*$') {
+      $existing = [regex]::Replace($existing, '(?s)\[Network\].*?(?=\r?\n\[|\z)', $proxyBlock.TrimEnd())
+      [System.IO.File]::WriteAllText($qbIni, $existing, [System.Text.UTF8Encoding]::new($false))
+    }
   }
 }

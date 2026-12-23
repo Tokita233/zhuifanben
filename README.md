@@ -32,7 +32,7 @@ npx --yes electron@44.7.0 ./app
 
 ## 安装包脚本
 
-[installer/](installer/) 目录保留了 Windows 轻量版安装器的构建脚本与视觉资源：
+[installer/](installer/) 目录保留了 Windows 安装包的构建脚本与视觉资源：
 
 - `installer/installer-with-qb.nsi` — NSIS 3 Unicode 安装脚本
 - `installer/save-config.ps1` — 安装时写入 `todos.json`、`qBittorrent.ini`（含随机 PBKDF2 哈希与 RSS 代理同步）
@@ -40,10 +40,10 @@ npx --yes electron@44.7.0 ./app
 
 ## 数据与备份
 
-- **3.0 轻量版**：默认数据目录为 `%LOCALAPPDATA%\ZhuifanbenLite`
-- **2.x 正式版**：默认数据目录为 `%APPDATA%\LocalTodoLibrary`
+- **追番本 3.x**：默认数据目录为 `%LOCALAPPDATA%\ZhuifanbenLite`
+- **追番本 2.x**：默认数据目录为 `%APPDATA%\LocalTodoLibrary`
 
-已有正式版用户迁移数据时，可在正式版「设置 → 数据 → 导出 JSON」，再到轻量版中导入备份。备份可能包含文件路径、偏好和观看记录，请勿公开提交。
+已有 2.x 用户迁移数据时，可在旧版「设置 → 数据 → 导出 JSON」，再到新版追番本中导入备份。备份可能包含文件路径、偏好和观看记录，请勿公开提交。
 
 ## 测试
 

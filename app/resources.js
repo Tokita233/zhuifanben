@@ -164,7 +164,10 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
     s.rssTarget=s.filters.group?candidates[0]:null
     rss.hidden=!desktop?.subscribeRSS||!all.some(r=>r.sources.has('蜜柑'))
     rss.disabled=rssBusy||s.connection!=='qB 已连接'
-    rss.textContent=rssBusy?'处理中…':'整部订阅 RSS'
+    const rssLabel=rss.querySelector('span')
+    if(rssLabel)rssLabel.textContent=rssBusy?'处理中…':'整部订阅 RSS'
+    else rss.textContent=rssBusy?'处理中…':'整部订阅 RSS'
+    rss.title=s.connection!=='qB 已连接'?'连接 qBittorrent 后可订阅整部 RSS':'订阅整部 RSS，以后更新自动下载'
     $('resMore').hidden=!s.more
     $('resMore').disabled=s.sources['Anime Garden']==='搜索中'
     $('resFilters').hidden=!all.length

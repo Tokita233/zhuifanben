@@ -97,7 +97,10 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--brand);outlin
 
 #resCount{margin-left:auto;white-space:nowrap}
 #resMore{font-size:12px;padding:3px 9px}
-.res-info{flex-wrap:wrap}
+.res-info{flex-wrap:wrap;gap:10px;align-items:center}
+.res-rss-btn{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;padding:5px 12px;font-size:12.5px;font-weight:600;border-radius:9px;box-shadow:0 2px 6px rgba(13,148,136,.22)}
+.res-rss-btn[hidden]{display:none}
+.res-rss-btn:disabled{opacity:.5;box-shadow:none;cursor:default}
 
 /* Quick filters, local release choices and resource results */
 .stat-grid button{text-align:left;min-width:0;color:var(--text)}

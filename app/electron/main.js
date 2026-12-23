@@ -1005,6 +1005,13 @@ if (!app.requestSingleInstanceLock()) {
     // 若随包安装了内置便携版 qBittorrent，且本机 qB Web UI 未在运行，则在后台静默拉起，并同步系统代理给 RSS（BT 保持直连）。
     if (!SELFTEST && !(process.env.ZFB_LITE_DATA || '').includes('ZFB-test-')) {
       (async () => {
+        const logQb = msg => {
+          try {
+            const dir = path.join(USER_DATA_DIR, 'logs');
+            fs.mkdirSync(dir, { recursive: true });
+            fs.appendFileSync(path.join(dir, 'app.log'), new Date().toISOString() + ' [qb] ' + msg + '\n');
+          } catch {}
+        };
         try {
           const qbExe = path.resolve(__dirname, '..', '..', 'qBittorrent', 'qbittorrent.exe');
           if (!fs.existsSync(qbExe)) return;
@@ -1026,40 +1033,59 @@ if (!app.requestSingleInstanceLock()) {
               windowsHide: false
             });
             child.unref();
-            for (let i = 0; i < 8; i++) {
+            for (let i = 0; i < 15; i++) {
               await new Promise(res => setTimeout(res, 600));
               if (await alive()) break;
             }
           }
-          // 同步 Windows 系统代理给内置 qB 的 RSS/常规请求（不代理 BT 流量，避免消耗梯子流量）
-          if (process.platform === 'win32' && await alive()) {
-            const out = cp.execFileSync('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'], { encoding: 'utf8', windowsHide: true, timeout: 2000 });
-            const en = /ProxyEnable\s+REG_DWORD\s+0x1/i.test(out);
-            const srvM = out.match(/ProxyServer\s+REG_SZ\s+(.+)/i);
-            if (en && srvM) {
-              let srv = srvM[1].trim();
-              const hm = srv.match(/(?:^|;)https?=([^;]+)/i);
-              if (hm) srv = hm[1].trim();
-              srv = srv.replace(/^https?:\/\//i, '');
-              const pm = srv.match(/^([^:;\s]+):(\d+)$/);
-              if (pm) {
-                const body = new URLSearchParams({
-                  json: JSON.stringify({
-                    proxy_type: 'HTTP',
-                    proxy_ip: pm[1],
-                    proxy_port: Number(pm[2]),
-                    proxy_rss: true,
-                    proxy_misc: true,
-                    proxy_bittorrent: false,
-                    proxy_peer_connections: false,
-                    proxy_hostname_lookup: true
-                  })
-                });
-                await fetch(u.origin + '/api/v2/app/setPreferences', { method: 'POST', body, signal: AbortSignal.timeout(2000) }).catch(() => {});
+          if (!(await alive())) { logQb('WebUI unreachable after start'); return; }
+          // 同步 Windows 系统代理（或环境变量代理）给内置 qB 的 RSS/常规请求（不代理 BT 流量，避免消耗梯子流量）
+          let proxy = null;
+          if (process.platform === 'win32') {
+            try {
+              const out = cp.execFileSync('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'], { encoding: 'utf8', windowsHide: true, timeout: 2000 });
+              const en = /ProxyEnable\s+REG_DWORD\s+0x1/i.test(out);
+              const srvM = out.match(/ProxyServer\s+REG_SZ\s+(.+)/i);
+              if (en && srvM) {
+                let srv = srvM[1].trim();
+                let type = 'HTTP';
+                const hm = srv.match(/(?:^|;)https?=([^;]+)/i);
+                const sm = srv.match(/(?:^|;)socks=([^;]+)/i);
+                if (hm) srv = hm[1].trim();
+                else if (sm) { srv = sm[1].trim(); type = 'SOCKS5'; }
+                const sch = srv.match(/^(socks5h?|socks4|https?):\/\//i);
+                if (sch && /^socks/i.test(sch[1])) type = 'SOCKS5';
+                srv = srv.replace(/^[a-z0-9]+:\/\//i, '').replace(/\/+$/, '');
+                const pm = srv.match(/^([^:;\s]+):(\d+)$/);
+                if (pm) proxy = { type, ip: pm[1], port: Number(pm[2]) };
               }
+            } catch (e) { logQb('reg query failed: ' + e.message); }
+          }
+          if (!proxy) {
+            for (const val of [process.env.HTTPS_PROXY, process.env.HTTP_PROXY, process.env.ALL_PROXY]) {
+              if (!val) continue;
+              const type = /^socks/i.test(val.trim()) ? 'SOCKS5' : 'HTTP';
+              const stripped = val.trim().replace(/^[a-z0-9]+:\/\//i, '').replace(/\/+$/, '');
+              const pm = stripped.match(/^([^:/\s]+):(\d+)$/);
+              if (pm) { proxy = { type, ip: pm[1], port: Number(pm[2]) }; break; }
             }
           }
-        } catch {}
+          if (!proxy) { logQb('no active system/env proxy found'); return; }
+          const body = new URLSearchParams({
+            json: JSON.stringify({
+              proxy_type: proxy.type,
+              proxy_ip: proxy.ip,
+              proxy_port: proxy.port,
+              proxy_rss: true,
+              proxy_misc: true,
+              proxy_bittorrent: false,
+              proxy_peer_connections: false,
+              proxy_hostname_lookup: true
+            })
+          });
+          const res = await fetch(u.origin + '/api/v2/app/setPreferences', { method: 'POST', body, signal: AbortSignal.timeout(2500) });
+          logQb('proxy synced: ' + proxy.type + ' ' + proxy.ip + ':' + proxy.port + ' HTTP ' + res.status);
+        } catch (e) { logQb('error: ' + e.message); }
       })();
     }
     // 上次退出时小组件是开着的，自动恢复显示
