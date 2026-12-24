@@ -7,7 +7,7 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
   function reset(target=0,alternatives=false){
     let prefs={}
     try{prefs=JSON.parse(localStorage.getItem('resourceFilters')||'{}')||{}}catch{}
-    state={rows:new Map(),queue:new Map(),sources:{},mode:'全部',preferred:new Set(),local:new Map(),active:new Set(),jobsByHash:new Map(),
+    state={rows:new Map(),queue:new Map(),sources:{},mode:'全部',preferred:new Set(),local:new Map(),localAll:new Map(),active:new Set(),queuedEpisodes:new Set(),completedEpisodes:new Set(),jobsByHash:new Map(),
       filters:{group:'',ep:target?String(target):'',lang:prefs.lang||'',quality:prefs.quality||''},alternatives}
     box.scrollTop=0
     $('resAliases').replaceChildren()
@@ -148,17 +148,19 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
   function status(r){
     const s=state
     const job=s.jobsByHash.get(r.hash)
-    const exact=s.local.has(r.hash)?'本地已有':job?job.state+' '+job.percent+'%':s.queue.get(r.hash)
+    const exact=s.local.has(r.hash)?'本地已有':s.localAll?.has(r.hash)?(s.g?.t?'本地已有（未关联此番）':'本地已有'):job?job.state+' '+job.percent+'%':s.queue.get(r.hash)
     let other=''
     if(r.ep&&s.g?.eps.has(r.ep))other='本地已有其他版本'
     else if(r.ep&&(s.active.has(r.ep)||s.queuedEpisodes.has(r.ep)))other='qB 里已经有这一集的下载任务'
+    else if(r.ep&&s.completedEpisodes?.has(r.ep))other=s.g?.t?'本地已有其他版本（未关联此番）':'本地已有其他版本'
     const limit=Math.max(s.aired,s.g?.published||0,s.g?.order.at(-1)||0)
     const missing=r.ep>s.done&&!other&&!exact&&(!limit||r.ep<=limit)
     return {exact,other,missing}
   }
   function render(){
     const s=state,all=[...s.rows.values()]
-    s.queuedEpisodes=new Set(all.filter(r=>s.queue.has(r.hash)||s.jobsByHash.has(r.hash)||pending.has(r.hash)).map(r=>r.ep))
+    s.queuedEpisodes=new Set(all.filter(r=>s.jobsByHash.has(r.hash)||pending.has(r.hash)||(s.queue.has(r.hash)&&s.queue.get(r.hash)!=='qB 已完成')).map(r=>r.ep))
+    s.completedEpisodes=new Set(all.filter(r=>s.localAll?.has(r.hash)||s.queue.get(r.hash)==='qB 已完成').map(r=>r.ep))
     const rss=$('resRSS')
     const candidates=all.filter(r=>r.sources.has('蜜柑')&&r.raw&&(!s.filters.group||r.group===s.filters.group))
     s.rssTarget=s.filters.group?candidates[0]:null
@@ -217,7 +219,7 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
       const meta=[latest&&r.ep?'第 '+r.ep+' 话':'',s.preferred.has(r.group)?'常用组':'',r.lang,r.quality,fmtSize(r.size),r.time?new Date(r.time).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',year:'numeric',hour12:false}):'',[...r.sources].join(' / ')].filter(Boolean)
       const blocked=pending.has(r.hash)||s.connection!=='qB 已连接'||!s.libraryReady
       const menu='releaseMenu'+index++
-      return heading+'<article class="res-row'+(exact?' present':'')+'" data-hash="'+r.hash+'"><div><div class="t">'+esc(r.title)+'</div><div class="m">'+(label?'<b>'+esc(label)+'</b>':'')+esc(meta.join(' · '))+'</div></div><div class="a">'+
+      return heading+'<article class="res-row'+(exact?(exact.includes('未关联')?' unlinked':' present'):'')+'" data-hash="'+r.hash+'"><div><div class="t">'+esc(r.title)+'</div><div class="m">'+(label?'<b>'+esc(label)+'</b>':'')+esc(meta.join(' · '))+'</div></div><div class="a">'+
         (exact?'':'<button class="btn primary" data-op="add" '+(blocked?'disabled':'')+'>'+(pending.has(r.hash)?'正在添加…':other?'下载其他版本':'用 qB 下载')+'</button>')+
         '<button class="btn ghost" aria-label="更多资源操作" style="anchor-name:--'+menu+'" popovertarget="'+menu+'">•••</button>'+
         '<div class="menu" popover id="'+menu+'" style="position-anchor:--'+menu+'">'+

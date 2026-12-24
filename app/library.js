@@ -18,6 +18,51 @@ const aliases = [
 const clean = s => s.normalize('NFKC').toLowerCase().replace(/[\p{P}\s]/gu,'')
 const names = new Map(aliases.flatMap(row=>row.map(name=>[clean(name),clean(row[0])])))
 const canonical = name => names.get(clean(name)) || clean(name)
+const firstSeason = /(?:^|[^a-z0-9])s0?1(?=e\d|[^a-z0-9]|$)|第\s*[1一]\s*[季期部]/ig
+function seasonTag(s){
+  const n=String(s||'').normalize('NFKC')
+  const m=n.match(/(?:^|[^a-z0-9])s0?([1-9])(?=e\d|[^a-z0-9]|$)|第\s*([1-9一二三四五六七八九])\s*[季期部]/i)
+  if(!m)return 0
+  const v=m[1]||m[2]
+  return Number(v)||'一二三四五六七八九'.indexOf(v)+1||0
+}
+function isMatchTerm(term){
+  return term&&term.length>=(/[^\x00-\x7f]/.test(term)?4:8)
+}
+function taskTerms(t){
+  const key=canonical(t.title)
+  const row=aliases.find(r=>canonical(r[0])===key)||[]
+  const season=seasonTag(t.title)||(row.some(x=>seasonTag(x)===1)&&!row.some(x=>seasonTag(x)>1)?1:0)
+  const terms=new Set()
+  for(const raw of [t.title,...row,t.media?.jp]){
+    if(!raw)continue
+    const c=clean(raw)
+    if(isMatchTerm(c))terms.add(c)
+    if(season<=1&&seasonTag(raw)===1){
+      const base=clean(String(raw).normalize('NFKC').replace(firstSeason,' '))
+      if(isMatchTerm(base))terms.add(base)
+    }
+  }
+  return {season,terms:[...terms]}
+}
+function matchTask(series,tasks){
+  const hay=clean(series)
+  if(!hay||!tasks?.length)return null
+  const fs=seasonTag(series)
+  let best=null,bestScore=0,tie=false
+  for(const t of tasks){
+    const {season,terms}=taskTerms(t)
+    if(fs&&season&&fs!==season)continue
+    let score=0
+    for(const term of terms){
+      if(hay.includes(term)&&term.length>score)score=term.length
+    }
+    if(!score)continue
+    if(score>bestScore){best=t;bestScore=score;tie=false}
+    else if(score===bestScore&&best!==t){tie=true}
+  }
+  return tie?null:best
+}
 function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,toast,render,editing,save,syncFeeds,airedCount,resourceSearch,watchSync,watchRatio,autoRss}) {
   const open = document.getElementById('localOpen')
   const badge = document.getElementById('localCount')
@@ -70,7 +115,7 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
     }
     for(const f of data.files){
       const manual=bindings.get(f.series)
-      const t=manual?tasks.find(x=>x.id===manual.id):match.get(canonical(f.series))||feedTasks.get(byHash.get(f.hash)?.uid)
+      const t=manual?tasks.find(x=>x.id===manual.id):match.get(canonical(f.series))||feedTasks.get(byHash.get(f.hash)?.uid)||matchTask(f.series,tasks)
       const offset=manual?manual.offset:offsetFor(f.series)
       const ep=Number.isInteger(f.ep)&&f.ep>0&&f.ep>offset&&!f.special?f.ep-offset:'extra:'+f.file
       const id=t?.id||'file:'+f.series
@@ -180,7 +225,7 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
     jobs=data.downloads.map(j=>{
       const feed=byHash.get(j.hash)
       const manual=bindings.get(j.series)
-      const g=manual?byTask.get(manual.id):byTask.get(feedTasks.get(feed?.uid)?.id)||groups.find(x=>x.t&&canonical(x.title)===canonical(j.series))
+      const g=manual?byTask.get(manual.id):byTask.get(feedTasks.get(feed?.uid)?.id)||groups.find(x=>x.t&&canonical(x.title)===canonical(j.series))||byTask.get(matchTask(j.series,mediaTasks())?.id)
       const n=j.ep||feed?.articles.find(a=>a.hash===j.hash)?.ep||0
       const offset=manual?.offset??offsetFor(j.series)
       const ep=Number.isInteger(n)&&n>0?(n>offset?n-offset:n):0
@@ -539,12 +584,12 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
   },5000)
   function resources(title){
     const key=canonical(title)
-    const g=groups.find(x=>x.t&&canonical(x.title)===key)||groups.find(x=>[...x.sources].some(n=>canonical(n)===key))
+    const g=groups.find(x=>x.t&&canonical(x.title)===key)||groups.find(x=>[...x.sources].some(n=>canonical(n)===key))||byTask.get(matchTask(title,mediaTasks())?.id)
     const feeds=(data?.feeds||[]).filter(f=>g?.t?feedTasks.get(f.uid)?.id===g.t.id:canonical(f.name)===key)
-    const local=new Map()
-    for(const f of data?.files||[])if(f.hash)local.set(f.hash,0)
+    const local=new Map(),localAll=new Map()
+    for(const f of data?.files||[])if(f.hash)localAll.set(f.hash,f.series)
     for(const [n,versions] of g?.eps||[])for(const f of versions)if(f.hash&&Number.isInteger(n))local.set(f.hash,n)
-    return {g,feeds,local,allJobs:jobs,libraryReady:!!data&&!scanError,offset:series=>bindings.get(series)?.offset??offsetFor(series),
+    return {g,feeds,local,localAll,allJobs:jobs,libraryReady:!!data&&!scanError,offset:series=>bindings.get(series)?.offset??offsetFor(series),
       jobs:jobs.filter(j=>g?.t?j.id===g.t.id:canonical(j.title)===key)}
   }
   return {alerts,isReady:()=>!!data&&!scanError,online:()=>!!data?.online&&!scanError,resources,buttons,downloadLine,nextState,rssState,savePrefs,refresh,

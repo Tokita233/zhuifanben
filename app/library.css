@@ -127,6 +127,7 @@ button:focus-visible,summary:focus-visible{outline:2px solid var(--brand);outlin
 #shelf .toast button{white-space:nowrap}
 #resList .present .t{color:var(--text-2);font-weight:500}
 #resList .present .m b{color:var(--ok-t)}
+#resList .unlinked .m b{color:var(--warn-t)}
 #resList .res-row .m{color:var(--text-2)}
 #resList .a .btn{padding:6px 10px;font-size:12px}
 #resList .a .menu{position:fixed;inset:auto;top:anchor(bottom);right:anchor(right);position-try-fallbacks:flip-block;margin:4px 0;min-width:120px;font-size:13px;color:var(--text)}

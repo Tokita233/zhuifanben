@@ -11,7 +11,7 @@ SetFont "Microsoft YaHei UI" 9
 !include "nsDialogs.nsh"
 
 !define APP_NAME "追番本"
-!define APP_VERSION "3.0.2"
+!define APP_VERSION "3.0.3"
 !define APP_EXE "追番本.exe"
 !define UNINSTALL_EXE "卸载追番本.exe"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\ZhuifanbenLite"
@@ -19,7 +19,7 @@ SetFont "Microsoft YaHei UI" 9
 !define QB_DIR "..\..\original300\qBittorrent"
 !define TOOLS_DIR "."
 !define ICON_FILE "${SRC_DIR}\app\electron\assets\icon.ico"
-!define OUT_FILE "..\..\追番本-3.0.2-win-x64-安装-含qB.exe"
+!define OUT_FILE "..\..\追番本-3.0.3-win-x64-安装-含qB.exe"
 !define WEBVIEW2_GUID "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 !define WEBVIEW2_URL "https://developer.microsoft.com/microsoft-edge/webview2/"
 
@@ -33,7 +33,7 @@ ShowInstDetails hide
 ShowUninstDetails hide
 BrandingText " "
 
-VIProductVersion "3.0.2.0"
+VIProductVersion "3.0.3.0"
 VIAddVersionKey "LegalCopyright" "风之语、有心"
 VIAddVersionKey "ProductName" "${APP_NAME}"
 VIAddVersionKey "FileDescription" "${APP_NAME} · Windows x64 安装程序（可选目录 · 初始配置 · 内置 qBittorrent）"
