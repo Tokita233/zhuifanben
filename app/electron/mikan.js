@@ -3,7 +3,7 @@
 // 若当前镜像不支持或接口异常，自动回退到 /Home/Search HTML 解析。
 const net = require('./netproxy');
 
-const SITES = ['https://mikanime.tv', 'https://mikanani.kas.pub', 'https://mikanani.me'];
+const SITES = ['https://mikanani.kas.pub', 'https://mikanani.me', 'https://mikanime.tv'];
 
 // 抓页面/接口（自动走系统/环境代理）
 function getText(url, timeoutMs) {

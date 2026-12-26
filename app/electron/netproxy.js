@@ -93,9 +93,14 @@ function httpsViaProxy(proxyUrl, target, timeoutMs, opts) {
         if (sep < 0) return reject(new Error('响应格式异常'));
         const headText = buf.slice(0, sep).toString('latin1');
         const status = +(/^HTTP\/\d\.\d\s+(\d+)/.exec(headText) || [])[1] || 0;
+        const headers = {};
+        for (const line of headText.split('\r\n').slice(1)) {
+          const ci = line.indexOf(':');
+          if (ci > 0) headers[line.slice(0, ci).trim().toLowerCase()] = line.slice(ci + 1).trim();
+        }
         let payload = buf.slice(sep + 4);
-        if (/transfer-encoding:\s*chunked/i.test(headText)) payload = dechunk(payload);
-        resolve({ status: status, headers: {}, body: payload });
+        if (/chunked/i.test(headers['transfer-encoding'] || '')) payload = dechunk(payload);
+        resolve({ status: status, headers: headers, body: payload });
       });
     });
     connectReq.end();
