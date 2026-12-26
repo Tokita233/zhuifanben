@@ -51,7 +51,7 @@ contextBridge.exposeInMainWorld('desktop', {
   // Anime Garden / AniList / 蜜柑计划：资料补全 / 磁链搜索 / 连通性检查
   enrichTitle: (title, jp) => ipcRenderer.invoke('ag:enrich', title, jp),
   resourceQueue: () => ipcRenderer.invoke('resource:queue'),
-  subscribeRSS: (hash,confirm=false) => ipcRenderer.invoke('resource:rss',hash,confirm),
+  subscribeRSS: (hash,confirm=false,hint=null) => ipcRenderer.invoke('resource:rss',hash,confirm,hint),
   addResource: magnet => ipcRenderer.invoke('resource:add',magnet),
   searchResources: (title, opts) => ipcRenderer.invoke('ag:resources', title, opts),
   checkSources: () => ipcRenderer.invoke('source:check'),

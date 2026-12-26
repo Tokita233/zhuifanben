@@ -543,8 +543,8 @@ async function searchResourcesAll(keyword, opts) {
   if(o.source!=="mikan")tasks.push(ag.searchResources(keyword, { page: o.page || 1, pageSize: o.pageSize || 20 })
     .then((l) => out.sources.push({ name: 'Anime Garden', ok: true, count: l.length }) && l)
     .catch((e) => { out.sources.push({ name: 'Anime Garden', ok: false, error: String((e && e.message) || e) }); return []; }));
-  if(o.source!=="ag")tasks.push(mikan.searchResource(keyword, { timeoutMs:5000 })
-    .then((r) => { out.sources.push({ name: '蜜柑计划', ok: r.ok, count: r.list.length, error: r.error || '' }); return r.list; })
+  if(o.source!=="ag")tasks.push(mikan.searchResource(keyword, { page: o.page || 1, pageSize: o.pageSize || 60, timeoutMs: 8000 })
+    .then((r) => { out.sources.push({ name: '蜜柑计划', ok: r.ok, count: r.list.length, total: r.total || 0, hasMore: !!r.hasMore, api: !!r.api, error: r.error || '' }); return r.list; })
     .catch((e) => { out.sources.push({ name: '蜜柑计划', ok: false, error: String((e && e.message) || e) }); return []; }));
   const results = await Promise.all(tasks);
   const seen = {};
@@ -584,12 +584,17 @@ async function checkSources() {
     probe('蜜柑计划 mikanime.tv', async () => {
       const r = await mikan.searchResource('测试', { pageSize: 1, timeoutMs: 12000, site: 'https://mikanime.tv' });
       if (!r.ok) throw new Error(r.error);
-      return r.list.length + ' 条结果';
+      return r.list.length + ' 条结果' + (r.api ? '（API v1）' : '（HTML）');
+    }),
+    probe('蜜柑计划 mikanani.kas.pub', async () => {
+      const r = await mikan.searchResource('测试', { pageSize: 1, timeoutMs: 12000, site: 'https://mikanani.kas.pub' });
+      if (!r.ok) throw new Error(r.error);
+      return r.list.length + ' 条结果' + (r.api ? '（API v1）' : '（HTML）');
     }),
     probe('蜜柑计划 mikanani.me', async () => {
       const r = await mikan.searchResource('测试', { pageSize: 1, timeoutMs: 12000, site: 'https://mikanani.me' });
       if (!r.ok) throw new Error(r.error);
-      return r.list.length + ' 条结果';
+      return r.list.length + ' 条结果' + (r.api ? '（API v1）' : '（HTML）');
     }),
     probe('kisssub.org', async () => {
       await netproxy.fetchText('https://www.kisssub.org/search.php?keyword=test', { timeoutMs: 12000 });
@@ -674,9 +679,10 @@ function registerIpc() {
   ipcMain.handle('resource:queue',e=>{
     if(e.sender===mainWin?.webContents)return library.queue()
   })
-  ipcMain.handle('resource:rss',(e,hash,confirm)=>{
+  ipcMain.handle('resource:rss',(e,hash,confirm,hint)=>{
     if(e.sender!==mainWin?.webContents||typeof hash!=='string')throw Error('窗口无效')
-    return library.rss(hash,confirm)
+    const safeHint=hint&&typeof hint==='object'?{bangumiId:hint.bangumiId,subtitleGroupId:hint.subtitleGroupId}:null
+    return library.rss(hash,confirm,safeHint)
   })
   ipcMain.handle('resource:add',(e,magnet)=>{
     if(e.sender===mainWin?.webContents)return library.add(magnet)

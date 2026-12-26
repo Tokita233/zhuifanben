@@ -210,11 +210,11 @@ module.exports.add=add
 const subscription=require('./subscription')
 const plans=new Map()
 let writing=false
-module.exports.rss=async function(hash,confirm){
+module.exports.rss=async function(hash,confirm,hint){
   const server=endpoint,folder=root
   try{
     if(!confirm){
-      const plan=await subscription.preview(hash,qb)
+      const plan=await subscription.preview(hash,qb,hint)
       if(plans.size>=20)plans.delete(plans.keys().next().value)
       plans.set(hash,{plan,server,folder})
       return {title:plan.title,group:plan.group,choices:plan.choices,entries:plan.entries,names:plan.names,existing:plan.existing}

@@ -1,10 +1,16 @@
 # 追番本
 
-**v3.0.4 · by 风之语、有心**
+**v3.0.5 · by 风之语、有心**
 
 在 Windows 上用 qBittorrent 下载番剧、用弹弹play（或其他本地播放器）看番时，追番本可以帮你查看今天有哪些更新、哪几集已经下载好，以及上次看到了哪一话。
 
-> Windows 安装包（内置便携版 qBittorrent 5.3.1，开箱即用）请前往 [Releases](https://github.com/Tokita233/zhuifanben/releases/tag/v3.0.4) 下载。
+> Windows 安装包（内置便携版 qBittorrent 5.3.1，开箱即用）请前往 [Releases](https://github.com/Tokita233/zhuifanben/releases/tag/v3.0.5) 下载。
+
+## 3.0.5 更新
+
+- 蜜柑计划搜索接入新版 Public API v1（保留旧版 HTML 搜索页自动回退），直接显示文件大小与准确的 UTC 转本地发布时间，并新增 `mikanani.kas.pub` 镜像。
+- 支持「找资源」按页加载蜜柑后续搜索结果（上限 100 条/页，与 Anime Garden 独立翻页）。
+- 「整部订阅 RSS」优先复用 Public API v1 的 `/api/v1/bangumi/{id}/episodes?subtitleGroupId=...` 校验并预览单集列表，失败自动回退旧版 HTML 解析。
 
 ## 3.0.4 更新
 

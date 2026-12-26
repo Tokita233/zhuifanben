@@ -8,6 +8,7 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
     let prefs={}
     try{prefs=JSON.parse(localStorage.getItem('resourceFilters')||'{}')||{}}catch{}
     state={rows:new Map(),queue:new Map(),sources:{},mode:'全部',preferred:new Set(),local:new Map(),localAll:new Map(),active:new Set(),queuedEpisodes:new Set(),completedEpisodes:new Set(),jobsByHash:new Map(),
+      pageAg:1,pageMikan:1,moreAg:false,moreMikan:false,lastCountAg:0,more:false,
       filters:{group:'',ep:target?String(target):'',lang:prefs.lang||'',quality:prefs.quality||''},alternatives}
     box.scrollTop=0
     $('resAliases').replaceChildren()
@@ -57,6 +58,10 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
       if(item.magnet.length>row.magnet.length)row.magnet=item.magnet
       if(item.size)row.size=item.size
       if(/^https?:\/\//i.test(item.href))row.href=item.href
+      if(Number.isInteger(item.bangumiId)&&item.bangumiId>0)row.bangumiId=item.bangumiId
+      if(item.bangumiTitle)row.bangumiTitle=item.bangumiTitle
+      if(Number.isInteger(item.subtitleGroupId)&&item.subtitleGroupId>0)row.subtitleGroupId=item.subtitleGroupId
+      if(item.subtitleGroupName)row.subtitleGroupName=item.subtitleGroupName
       row.time=item.time||Date.parse(item.createdAt)||row.time||0
       s.rows.set(hash,row)
     }
@@ -125,14 +130,23 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
       const count=[...s.rows.values()].filter(r=>r.sources.has(name)).length
       s.sources[name]=String(count)
       if(source==='ag'){
-        s.more=info.count>=60&&count!==(s.lastCount||0)
-        s.lastCount=count
-        s.page=page
+        s.moreAg=info.count>=60&&count!==(s.lastCountAg||0)
+        s.lastCountAg=count
+        s.pageAg=page
+      }else{
+        s.moreMikan=!!info.hasMore
+        s.pageMikan=page
       }
+      s.more=!!(s.moreAg||s.moreMikan)
     }catch{s.sources[name]='不可用'}
     if(s===state)render()
   }
-  $('resMore').onclick=()=>load(state,'ag',state.page+1)
+  $('resMore').onclick=()=>{
+    const s=state
+    if(!s)return
+    if(s.moreAg)load(s,'ag',s.pageAg+1)
+    if(s.moreMikan)load(s,'mikan',s.pageMikan+1)
+  }
   async function checkQueue(s){
     const request=s.queueRequest=Symbol()
     if(!s.connection)s.connection='正在检查 qB 下载列表…'
@@ -171,7 +185,7 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
     else rss.textContent=rssBusy?'处理中…':'整部订阅 RSS'
     rss.title=s.connection!=='qB 已连接'?'连接 qBittorrent 后可订阅整部 RSS':'订阅整部 RSS，以后更新自动下载'
     $('resMore').hidden=!s.more
-    $('resMore').disabled=s.sources['Anime Garden']==='搜索中'
+    $('resMore').disabled=s.sources['Anime Garden']==='搜索中'||s.sources['蜜柑']==='搜索中'
     $('resFilters').hidden=!all.length
     box.hidden=!all.length
     $('resCount').textContent=''
@@ -256,7 +270,7 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
       rssBusy=true
       render()
       try{
-        const plan=await desktop.subscribeRSS(r.hash)
+        const plan=await desktop.subscribeRSS(r.hash,false,r.bangumiId&&r.subtitleGroupId?{bangumiId:r.bangumiId,subtitleGroupId:r.subtitleGroupId}:null)
         if(state!==s||s.rssTarget?.hash!==r.hash)return
         if(plan.error)return toast(plan.error)
         if($('decision').open)return

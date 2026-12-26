@@ -1,5 +1,5 @@
 const {fetchText}=require('./netproxy')
-const {decodeEntities}=require('./mikan')
+const {decodeEntities,bangumiEpisodes}=require('./mikan')
 const episodes=require('../episodes')
 const mirror='https://mikanani.kas.pub'
 const official='https://mikanani.me'
@@ -47,24 +47,47 @@ async function releases(url,existing,get){
     hash:item.match(/Episode\/([a-f0-9]{40})/i)?.[1]
   })).filter(a=>a.title)
 }
-async function preview(hash,get){
+async function previewFromApi(hint,hash,base,sites){
+  const bid=Number(hint?.bangumiId),gid=Number(hint?.subtitleGroupId)
+  if(!Number.isInteger(bid)||bid<=0||!Number.isInteger(gid)||gid<=0)return null
+  for(const site of sites){
+    try{
+      const res=await bangumiEpisodes(bid,{subtitleGroupId:gid,page:1,pageSize:100,timeoutMs:6000,site})
+      const hit=res.list.find(a=>a.hash===hash)
+      if(!hit)continue
+      return {
+        title:hit.bangumiTitle||String(hint.bangumiTitle||'').trim()||hit.title,
+        group:hit.subtitleGroupName||episodes.describe(hit.title).group,
+        key:bid+'-'+gid,
+        url:base+'/RSS/Bangumi?bangumiId='+bid+'&subgroupid='+gid,
+        entries:res.list.map(a=>({title:a.title,hash:a.hash}))
+      }
+    }catch{}
+  }
+  return null
+}
+async function preview(hash,get,hint){
   if(!/^[a-f0-9]{40}$/.test(hash))throw Error('无效的资源编号')
   const [items,rules]=await Promise.all([get('rss/items'),get('rss/rules')])
   const urls=feeds(items)
   const base=urls.some(u=>u.startsWith(mirror+'/RSS/Bangumi?'))?mirror:official
-  let plan
-  for(const site of new Set([base,official,'https://mikanime.tv'])){
-    try{
-      plan=parse(await fetchText(site+'/Home/Episode/'+hash,{timeoutMs:6000}),hash,base)
-      break
-    }catch{}
+  const sites=[...new Set([base,official,mirror,'https://mikanime.tv'])]
+  let plan=await previewFromApi(hint,hash,base,sites)
+  let apiEntries=plan?.entries||null
+  if(!plan){
+    for(const site of sites){
+      try{
+        plan=parse(await fetchText(site+'/Home/Episode/'+hash,{timeoutMs:6000}),hash,base)
+        break
+      }catch{}
+    }
   }
   if(!plan)throw Error('无法读取蜜柑番剧信息，请稍后重试。')
   const existing=urls.find(u=>identity(u)===plan.key)
   const choices=Object.entries(rules).filter(([,r])=>r.enabled).map(([name,r])=>({
     name,regex:r.useRegex,smart:r.smartFilter,ignore:r.ignoreDays,linked:applies(r,existing||plan.url),include:r.mustContain,exclude:r.mustNotContain,episode:r.episodeFilter
   }))
-  const entries=await releases(existing||plan.url,existing,get).catch(()=>[])
+  const entries=apiEntries?.length?apiEntries:await releases(existing||plan.url,existing,get).catch(()=>[])
   return {...plan,existing:!!existing,choices,entries,names:Object.keys(rules)}
 }
 async function subscribe(plan,name,get,post,draft){
