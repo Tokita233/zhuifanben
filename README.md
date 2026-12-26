@@ -1,10 +1,15 @@
 # 追番本
 
-**v3.0.3 · by 风之语、有心**
+**v3.0.4 · by 风之语、有心**
 
 在 Windows 上用 qBittorrent 下载番剧、用弹弹play（或其他本地播放器）看番时，追番本可以帮你查看今天有哪些更新、哪几集已经下载好，以及上次看到了哪一话。
 
-> Windows 安装包（内置便携版 qBittorrent 5.3.1，开箱即用）请前往 [Releases](https://github.com/Tokita233/zhuifanben/releases/tag/v3.0.3) 下载。
+> Windows 安装包（内置便携版 qBittorrent 5.3.1，开箱即用）请前往 [Releases](https://github.com/Tokita233/zhuifanben/releases/tag/v3.0.4) 下载。
+
+## 3.0.4 更新
+
+- 内置便携版 qBittorrent 安装与升级时默认写入 `Advanced\updateCheck=false`，避免自动弹出程序更新提示（保留用户显式开启的设置）。
+- 修复番剧处于停更区间内时，卡片按钮仍提示「找第 X 话」的问题（未出现在本地或已关联 RSS 中时改显示「停更中」，不影响早期漏集补番提示）。
 
 ## 3.0.3 更新
 

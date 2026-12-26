@@ -151,6 +151,7 @@ MigrationVersion=12
 $proxyBlock
 
 [Preferences]
+Advanced\updateCheck=false
 General\Locale=zh_CN
 General\SystrayEnabled=true
 General\CloseToTray=true
@@ -173,15 +174,27 @@ Username=admin
 $hashLine
 "@
     [System.IO.File]::WriteAllText($qbIni, $iniContent, [System.Text.UTF8Encoding]::new($false))
-  } elseif ($sysProxy) {
-    # Upgrade path: existing qBittorrent.ini had no proxy set -> fill [Network] safely without touching torrents/RSS
+  } else {
+    # Upgrade path: fill missing [Network] proxy and disable default update checks without touching torrents/RSS
     $existing = Get-Content -LiteralPath $qbIni -Raw -Encoding UTF8
-    if ($existing -notmatch '\[Network\]') {
-      $existing = $existing.TrimEnd() + "`r`n`r`n" + $proxyBlock + "`r`n"
-      [System.IO.File]::WriteAllText($qbIni, $existing, [System.Text.UTF8Encoding]::new($false))
-    } elseif ($existing -match '(?m)^Proxy\\Type=None\s*$') {
-      $existing = [regex]::Replace($existing, '(?s)\[Network\].*?(?=\r?\n\[|\z)', $proxyBlock.TrimEnd())
-      [System.IO.File]::WriteAllText($qbIni, $existing, [System.Text.UTF8Encoding]::new($false))
+    $updated = $existing
+    if ($sysProxy) {
+      if ($updated -notmatch '\[Network\]') {
+        $updated = $updated.TrimEnd() + "`r`n`r`n" + $proxyBlock + "`r`n"
+      } elseif ($updated -match '(?m)^Proxy\\Type=None\s*$') {
+        $updated = [regex]::Replace($updated, '(?s)\[Network\].*?(?=\r?\n\[|\z)', $proxyBlock.TrimEnd())
+      }
+    }
+    if ($updated -notmatch '(?m)^Advanced\\updateCheck=') {
+      if ($updated -match '(?m)^\[Preferences\][ \t]*\r?$') {
+        $nl = if ($updated -match '\r\n') { "`r`n" } else { "`n" }
+        $updated = ([regex]'(?m)^\[Preferences\][ \t]*(?=\r?\n|\z)').Replace($updated, "[Preferences]${nl}Advanced\updateCheck=false", 1)
+      } else {
+        $updated = $updated.TrimEnd() + "`r`n`r`n[Preferences]`r`nAdvanced\updateCheck=false`r`n"
+      }
+    }
+    if ($updated -cne $existing) {
+      [System.IO.File]::WriteAllText($qbIni, $updated, [System.Text.UTF8Encoding]::new($false))
     }
   }
 }

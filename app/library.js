@@ -155,11 +155,14 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
     const job=jobs.find(j=>j.id===t.id&&j.ep===ep)
     const watching=t.media.status==='watching'
     const available=Math.max(airedCount(t),g?.order.at(-1)||0,g?.published||0)
-    const missing=watching&&!!data?.online&&!scanError&&!file&&!job&&available>=ep
-    return {g,ep,file,job,ready:watching&&!!file,missing}
+    const paused=watching&&typeof isPausedAirDate==='function'&&typeof todayStr==='function'&&isPausedAirDate(t,todayStr())
+    const confirmed=Math.max(g?.order.at(-1)||0,g?.published||0)>=ep
+    const pausedWait=paused&&!file&&!job&&!confirmed&&ep>=available
+    const missing=watching&&!!data?.online&&!scanError&&!file&&!job&&!pausedWait&&available>=ep
+    return {g,ep,file,job,ready:watching&&!!file,missing,paused:pausedWait}
   }
   function buttons(t){
-    const {g,ep,file,job,ready,missing}=nextState(t)
+    const {g,ep,file,job,ready,missing,paused}=nextState(t)
     const id=esc(t.id),title=esc(t.title)
     let action=''
     if(ready){
@@ -172,7 +175,7 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
     }else if(missing){
       action='<button class="btn primary" data-act="findRes" data-title="'+title+'" data-episode="'+ep+'">找第 '+ep+' 话</button>'
     }else if(t.media.status==='watching'&&data&&!scanError&&data.online&&t.media.startDate){
-      action='<span class="waiting">'+(t.media.total&&t.media.progress>=t.media.total?'已追平':'等待更新')+'</span>'
+      action='<span class="waiting">'+(t.media.total&&t.media.progress>=t.media.total?'已追平':paused?'停更中':'等待更新')+'</span>'
     }
     if(g?.eps.size) action+='<button class="btn" data-pick="'+id+'">选集'+(g.order.length?' · '+g.order.length:'')+'</button>'
     return action

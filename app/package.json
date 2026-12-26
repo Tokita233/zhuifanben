@@ -1,7 +1,7 @@
 {
   "name": "local-todo-library",
   "productName": "追番本",
-  "version": "3.0.3",
+  "version": "3.0.4",
   "description": "查看新番排期，跟踪下载和观看进度。",
   "main": "electron/main.js",
   "author": "风之语、有心",
