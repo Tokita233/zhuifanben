@@ -83,7 +83,7 @@ console.log('RSS CHS/CHT 原始关键词匹配检查通过')
 const test=require('node:test')
 const subscription=require('./subscription')
 
-test('feedHealth customOffset overrides default and supports explicit 0',()=>{
+test('feedHealth customOffset overrides default and supports explicit 0 and resolver callbacks without title hardcoding',()=>{
   const offsetFeed={name:'冰之城墙 第2期',uid:'ice2',error:false,articles:[
     {title:'[甲] 冰之城墙 [15]',hash:'c'.repeat(40),ep:15,group:'甲',time:now-5*3600000},
     {title:'[甲] 冰之城墙 [16]',hash:'d'.repeat(40),ep:16,group:'甲',time:now-4*3600000}
@@ -94,16 +94,18 @@ test('feedHealth customOffset overrides default and supports explicit 0',()=>{
   assert.deepEqual(actCustom.missing,[2])
   assert(warnCustom.some(x=>x.includes('漏下 · 2 话')))
 
-  // Explicit customOffset=0 overrides built-in 弹珠汽水瓶 offset of 13
+  // No title-specific hardcoded offset: default offset is 0 unless resolver/customOffset provides one.
   const chitoseFeed={name:'弹珠汽水瓶里的千岁同学',uid:'chi',error:false,articles:[
-    {title:'[ANi] 14',hash:'e'.repeat(40),ep:14,group:'ANi',time:now-5*3600000}
+    {title:'[ANi] 弹珠汽水瓶里的千岁同学 - 14 [1080p]',hash:'e'.repeat(40),ep:14,group:'ANi',time:now-5*3600000}
   ]}
   const chiG={t:{media:{progress:0,total:24,status:'watching'}},eps:new Map(),order:[]}
-  const actDefault={}, actZero={}
+  const actDefault={}, actZero={}, actResolver={}
   health(chitoseFeed,chiG,[],now,actDefault)
-  assert.deepEqual(actDefault.missing,[1])
+  assert.deepEqual(actDefault.missing,[14])
   health(chitoseFeed,chiG,[],now,actZero,0)
   assert.deepEqual(actZero.missing,[14])
+  health(chitoseFeed,chiG,[],now,actResolver,a=>a.ep-13)
+  assert.deepEqual(actResolver.missing,[1])
 })
 
 test('subscription.subscribe validates and applies draft.episodeFilter',async()=>{

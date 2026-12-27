@@ -15,15 +15,8 @@ async function post(json, timeoutMs) {
   try { return JSON.parse(res.body.toString('utf8')); } catch (e) { throw new Error('返回内容不是 JSON'); }
 }
 
-function normName(s) {
-  return String(s || '')
-    .replace(/[（(][^)）]*[)）]/g, ' ')
-    .replace(/\b(Season|S)\s*\d+\b/gi, ' ')
-    .replace(/(第\s*\d+\s*[季期部篇]|最终季|第二季|第三季|第\s*\d+\s*クール)/g, ' ')
-    .replace(/[\s\-–—·・:：!！?？。，,、'"“”‘’()（）\[\]【】{}《》〈〉<>\/\\|+=＋&#★☆〜~]/g, '')
-    .replace(/^新/, '')
-    .toLowerCase();
-}
+const titles=require('../library')
+const normName=titles.canonical
 
 // 搜索并归一化 [{id,native,romaji,english,synonyms,startDate,episodes,score,status,genres,season,seasonYear,cover}]
 async function searchAnime(keyword) {
@@ -50,29 +43,7 @@ async function searchAnime(keyword) {
   });
 }
 
-// 从候选里挑最像的：完全相等 > 包含 > 相似
-function pick(list, keyword) {
-  const key = normName(keyword);
-  if (!key) return null;
-  let best = null, bestScore = 0;
-  (list || []).forEach((m) => {
-    [m.native, m.romaji, m.english].concat(m.synonyms || []).forEach((n) => {
-      const k = normName(n);
-      if (!k) return;
-      let s = 0;
-      if (k === key) s = 1000;
-      else if (k.indexOf(key) >= 0 || key.indexOf(k) >= 0) s = 500 + Math.min(k.length, key.length);
-      else if (k.length > 4 && key.length > 4) {
-        // 粗略相似度：公共前缀长度
-        let n2 = 0;
-        while (n2 < k.length && n2 < key.length && k[n2] === key[n2]) n2++;
-        if (n2 >= 4) s = n2;
-      }
-      if (s > bestScore) { bestScore = s; best = m; }
-    });
-  });
-  return bestScore >= 4 ? best : null;
-}
+function pick(list,keyword){ return titles.pick(keyword,list) }
 
 // 用日文原名/中文名查到一条最匹配的作品
 async function lookup(keyword) {

@@ -14,7 +14,7 @@ function feedsFrom(tree) {
         const title=String(a.title||'')
         const hash=String(a.torrentURL||a.torrent||'').match(/[a-f0-9]{40}/i)?.[0].toLowerCase()
         const {group}=episodes.describe(title)
-        articles.push({title,hash,ep:episodes.number(title),group,time:Date.parse(a.date)||0})
+        articles.push({title,hash,...episodes.parseRelease(title),group,time:Date.parse(a.date)||0})
       }
       list.push({name,uid:feed.uid||name,error:!!feed.hasError,articles})
     }

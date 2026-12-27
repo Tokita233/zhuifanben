@@ -8,16 +8,8 @@ const BASE = 'https://api.animes.garden';
 
 function getJson(url) { return net.fetchJson(url, { timeoutMs: 20000 }); }
 
-// 标题归一化：去掉季/期/话数等噪声与标点，用于跨源匹配
-function normName(s) {
-  return String(s || '')
-    .replace(/[（(][^)）]*[)）]/g, ' ')
-    .replace(/\b(Season|S)\s*\d+\b/gi, ' ')
-    .replace(/(第\s*\d+\s*[季期部篇]|最终季|第二季|第三季)/g, ' ')
-    .replace(/[\s\-–—·・:：!！?？。，,、'"“”‘’()（）\[\]【】{}《》〈〉<>\/\\|+=＋&#★☆〜~]/g, '')
-    .replace(/^新/, '')
-    .toLowerCase();
-}
+const titles=require('../library')
+const normName=titles.canonical
 
 // 搜索作品（交叉校验用）：返回 [{id,name,aliases[],activedAt}]
 async function searchSubjects(keyword) {
@@ -32,24 +24,7 @@ async function searchSubjects(keyword) {
   }));
 }
 
-// 从候选里挑最像的一个（别名归一化后互相包含即算命中）
-function pickSubject(keyword, list) {
-  const key = normName(keyword);
-  if (!key || !list || !list.length) return null;
-  let best = null, bestScore = 0;
-  list.forEach((s) => {
-    const names = [s.name].concat(s.aliases || []);
-    names.forEach((n) => {
-      const k = normName(n);
-      if (!k || k.length < 3) return;
-      let score = 0;
-      if (k === key) score = 100;
-      else if (k.indexOf(key) >= 0 || key.indexOf(k) >= 0) score = 60 + Math.min(k.length, key.length);
-      if (score > bestScore) { bestScore = score; best = s; }
-    });
-  });
-  return bestScore >= 60 ? best : null;
-}
+const pickSubject=titles.pick
 
 // 补全一条作品资料：返回 {ok, activedAt:'YYYY-MM-DD', matched, aliases[], candidates[]}
 async function enrichTitle(keyword) {

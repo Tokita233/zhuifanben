@@ -29,7 +29,7 @@
 
   /* ============ 存储与基础状态 ============ */
   var desktop = (window.desktop && window.desktop.isDesktop) ? window.desktop : null;
-  var APP_VER = '3.1.1', APP_BY = 'by 风之语、有心';
+  var APP_VER = '3.2.0', APP_BY = 'by 风之语、有心';
   var APP_TAG = 'v' + APP_VER + ' ' + APP_BY;
   var tasks = [], settings = { theme: 'light' };
   var detectedPlayerPath = '';
@@ -439,8 +439,7 @@
   }
 
   function searchKey(value) {
-    var raw = String(value || '').normalize('NFKC').toLowerCase().trim();
-    return raw.replace(/[\p{P}\s]/gu, '') || raw;
+    return clean(value) || String(value || '').trim();
   }
   function matchesTitle(t, query) {
     if (!query) return true;

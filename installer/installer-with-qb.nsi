@@ -1,8 +1,8 @@
-Unicode true
+﻿Unicode true
 XPStyle on
 ManifestDPIAware true
 SetCompressor /SOLID lzma
-SetCompressorDictSize 32
+SetCompressorDictSize 8
 SetFont "Microsoft YaHei UI" 9
 
 !include "MUI2.nsh"
@@ -11,7 +11,7 @@ SetFont "Microsoft YaHei UI" 9
 !include "nsDialogs.nsh"
 
 !define APP_NAME "追番本"
-!define APP_VERSION "3.1.1"
+!define APP_VERSION "3.2.0"
 !define APP_EXE "追番本.exe"
 !define UNINSTALL_EXE "卸载追番本.exe"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\ZhuifanbenLite"
@@ -19,7 +19,7 @@ SetFont "Microsoft YaHei UI" 9
 !define QB_DIR "..\..\original300\qBittorrent"
 !define TOOLS_DIR "."
 !define ICON_FILE "${SRC_DIR}\app\electron\assets\icon.ico"
-!define OUT_FILE "..\..\追番本-3.1.1-win-x64-安装-含qB.exe"
+!define OUT_FILE "..\..\追番本-3.2.0-win-x64-安装-含qB.exe"
 !define WEBVIEW2_GUID "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 !define WEBVIEW2_URL "https://developer.microsoft.com/microsoft-edge/webview2/"
 
@@ -33,7 +33,7 @@ ShowInstDetails hide
 ShowUninstDetails hide
 BrandingText " "
 
-VIProductVersion "3.1.1.0"
+VIProductVersion "3.2.0.0"
 VIAddVersionKey "LegalCopyright" "风之语、有心"
 VIAddVersionKey "ProductName" "${APP_NAME}"
 VIAddVersionKey "FileDescription" "${APP_NAME} · Windows x64 安装程序（可选目录 · 初始配置 · 内置 qBittorrent）"
@@ -58,7 +58,7 @@ VIAddVersionKey "ProductVersion" "${APP_VERSION}"
 
 !define MUI_WELCOMEPAGE_TITLE "追番本"
 !define MUI_WELCOMEPAGE_TITLE_3LINES
-!define MUI_WELCOMEPAGE_TEXT "版本 ${APP_VERSION} · Windows x64$\r$\n$\r$\n本向导支持：$\r$\n· 自定义软件安装目录（如 D:\日常软件\追番本）$\r$\n· 预配置番剧文件夹与默认播放器路径$\r$\n· 自动检测本机 qBittorrent，缺失时一键安装便携版 qB"
+!define MUI_WELCOMEPAGE_TEXT "版本 ${APP_VERSION} · Windows x64$\r$\n$\r$\n本向导支持：$\r$\n· 自定义软件安装目录（如 D:\Apps\追番本）$\r$\n· 预配置番剧文件夹与默认播放器路径$\r$\n· 自动检测本机 qBittorrent，缺失时一键安装便携版 qB"
 
 !define MUI_DIRECTORYPAGE_TEXT_TOP "请选择 ${APP_NAME} 的安装文件夹。你可以直接输入路径，或点击「浏览...」选择其他盘符和目录。"
 !define MUI_DIRECTORYPAGE_TEXT_DESTINATION "安装目标文件夹"
@@ -444,7 +444,7 @@ Function SetupPageCreate
   Pop $hPlayerBrowse
   ${NSD_OnClick} $hPlayerBrowse OnBrowsePlayerExe
 
-  ${NSD_CreateLabel} 0 66u 100% 11u "qBittorrent Web UI 地址（仅支持本机地址）："
+  ${NSD_CreateLabel} 0 66u 100% 11u "qBittorrent Web UI 地址（默认本机，安装后可在设置中开启局域网 NAS）："
   Pop $0
   ${NSD_CreateText} 0 79u 242u 14u "$QbUrl"
   Pop $hQbInput
@@ -485,14 +485,19 @@ Function SetupPageLeave
     ${EndIf}
   ${EndIf}
 
-  ; Warn if user accidentally put anime folder inside $INSTDIR
+  ; Warn if user accidentally put anime folder inside $INSTDIR (exact match or subfolder boundary)
   ${If} $AnimeRoot != ""
     StrLen $1 $INSTDIR
     StrCpy $2 $AnimeRoot $1
     ${If} $2 == $INSTDIR
-      MessageBox MB_ICONEXCLAMATION|MB_YESNO "注意：番剧目录位于软件安装目录内！$\r$\n$\r$\n以后卸载或重装追番本时，软件目录可能会被清空，导致视频丢失。建议改到独立文件夹（如 D:\Anime）。$\r$\n$\r$\n仍要继续吗？" IDYES keep_path
-      Abort
-      keep_path:
+      StrCpy $3 $AnimeRoot 1 $1
+      ${If} $3 == ""
+      ${OrIf} $3 == "\"
+      ${OrIf} $3 == "/"
+        MessageBox MB_ICONEXCLAMATION|MB_YESNO "注意：番剧目录位于软件安装目录内！$\r$\n$\r$\n以后卸载或重装追番本时，软件目录可能会被清空，导致视频丢失。建议改到独立文件夹（如 D:\Anime）。$\r$\n$\r$\n仍要继续吗？" IDYES keep_path
+        Abort
+        keep_path:
+      ${EndIf}
     ${EndIf}
   ${EndIf}
 FunctionEnd
@@ -540,6 +545,16 @@ Section "Main"
 
   ${If} $InstallQb == "1"
     DetailPrint "正在安装内置便携版 qBittorrent 5.3.1..."
+    ${If} ${FileExists} "$INSTDIR\qBittorrent\qbittorrent.exe"
+      ClearErrors
+      FileOpen $1 "$INSTDIR\qBittorrent\qbittorrent.exe" a
+      ${If} ${Errors}
+        MessageBox MB_ICONSTOP|MB_OK "检测到内置 qBittorrent 正在运行，无法覆盖安装。$\r$\n$\r$\n请先退出托盘里的 qBittorrent，或在上一页取消勾选「同时安装内置便携版 qBittorrent」后继续升级。"
+        Abort
+      ${Else}
+        FileClose $1
+      ${EndIf}
+    ${EndIf}
     SetOutPath "$INSTDIR\qBittorrent"
     File /r "${QB_DIR}\*.*"
     CreateShortcut "$SMPROGRAMS\qBittorrent（追番本内置）.lnk" "$INSTDIR\qBittorrent\qbittorrent.exe" "" "$INSTDIR\qBittorrent\qbittorrent.exe" 0

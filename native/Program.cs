@@ -206,20 +206,7 @@ class Host : Application {
         };
         var selected=options.FirstOrDefault(x=>!string.IsNullOrWhiteSpace(x)&&Path.IsPathFullyQualified(x)&&File.Exists(x));
         if(selected!=null)return selected;
-        // Only follow upgrades of the configured, publisher-matched Windows package.
-
-        var prefix=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"WindowsApps","OpenAI.CodexPrimaryRuntime.");
-        if(configured.StartsWith(prefix,StringComparison.OrdinalIgnoreCase)&&configured.EndsWith(@"__3k8sg7r9htsxt\dependencies\node\bin\node.exe",StringComparison.OrdinalIgnoreCase)){
-            try{
-                var packages=new Windows.Management.Deployment.PackageManager().FindPackagesForUser("");
-                foreach(var pkg in packages.Where(x=>x.Id.Name.StartsWith("OpenAI.CodexPrimaryRuntime.")&&x.Id.PublisherId=="3k8sg7r9htsxt")
-                    .OrderByDescending(x=>x.InstalledDate)){
-                    var candidate=Path.Combine(pkg.InstalledLocation.Path,@"dependencies\node\bin\node.exe");
-                    if(File.Exists(candidate))return candidate;
-                }
-            }catch(Exception e){Debug.WriteLine(e.Message);}
-        }
-        throw new FileNotFoundException("需要 Node.js 22 或 24。请安装到默认位置，或设置 ZFB_NODE 为 node.exe 的完整路径。");
+        throw new FileNotFoundException("需要内置 runtime\\node.exe 或 Node.js 22/24。请重新安装追番本，或设置 ZFB_NODE 为 node.exe 的完整路径。");
     }
     bool started;
     async Task Start(string[] args){

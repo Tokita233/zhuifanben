@@ -1,7 +1,7 @@
 ﻿$ErrorActionPreference = 'Stop'
 
-# 1. Merge downloads settings into %LOCALAPPDATA%\ZhuifanbenLite\todos.json
-$dir = Join-Path $env:LOCALAPPDATA 'ZhuifanbenLite'
+# 1. Merge downloads settings into %LOCALAPPDATA%\ZhuifanbenLite\todos.json (or $env:ZFB_DATA_DIR for isolated tests)
+$dir = if ($env:ZFB_DATA_DIR) { $env:ZFB_DATA_DIR } else { Join-Path $env:LOCALAPPDATA 'ZhuifanbenLite' }
 if (-not (Test-Path -LiteralPath $dir)) {
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
 }
@@ -30,7 +30,12 @@ if (-not $data.settings) {
   $data | Add-Member -NotePropertyName settings -NotePropertyValue ([pscustomobject]@{}) -Force
 }
 
-$defaultRoot = if (Test-Path 'D:\') { 'D:\Anime' } else { Join-Path $env:USERPROFILE 'Videos\Anime' }
+$hasFixedD = $false
+try {
+  $dDrive = [IO.DriveInfo]::GetDrives() | Where-Object { $_.Name -eq 'D:\' -and $_.DriveType -eq [IO.DriveType]::Fixed -and $_.IsReady }
+  if ($dDrive) { $hasFixedD = $true }
+} catch {}
+$defaultRoot = if ($hasFixedD) { 'D:\Anime' } else { Join-Path $env:USERPROFILE 'Videos\Anime' }
 $root = if ($env:ZFB_CFG_ROOT -and $env:ZFB_CFG_ROOT.Trim()) { $env:ZFB_CFG_ROOT.Trim() } else { $defaultRoot }
 $player = if ($env:ZFB_CFG_PLAYER -and $env:ZFB_CFG_PLAYER.Trim()) { $env:ZFB_CFG_PLAYER.Trim() } else { 'C:\Program Files\dandanplay\dandanplay.exe' }
 $qb = if ($env:ZFB_CFG_QB -and $env:ZFB_CFG_QB.Trim()) { $env:ZFB_CFG_QB.Trim() } else { 'http://127.0.0.1:8080' }

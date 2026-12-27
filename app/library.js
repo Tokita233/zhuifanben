@@ -1,69 +1,135 @@
-// 同一番剧的本地名、追番名与蜜柑订阅名。跨季连号单独换算。
+// Translation aliases only. Episode numbering is never derived from a title.
 const aliases = [
   ['顶点武装 VERTEX FORCE','至高之力'],
   ['被流放的超能附魔师讴歌随心所欲的第二人生','Chii Fuyo','被放逐的作弊赋予魔术师享受随心所欲的第二人生'],
   ['愚者之夜','Fool Night'],
   ['赛博朋克 边缘行者2','Cyberpunk Edgerunners S02'],
+  ['赛博朋克 边缘行者','Cyberpunk Edgerunners'],
   ['JOJO奇妙冒险 飙马野郎 2nd&3rd STAGE','Steel Ball Run： JoJo no Kimyou na Bouken','STEEL BALL RUN JoJos Bizarre Adventure','飙马野郎 JOJO的奇妙冒险 第一赛段'],
   ['名侦探 光之美少女','Star-Detective_Precure'],
   ['脑洞学生会','學生會也有洞','学生会也有洞','Seitokai ni mo Ana wa Aru'],
   ['某暗部的少女共栖','暗部共生少女'],
-  ['药屋少女的呢喃 第3期','Kusuriya no Hitorigoto S3','药屋少女的呢喃 第三季'],
-  ['冰之城墙 第2期','The Ramparts of Ice S02','Koori no Jouheki','冰之城墙 第二季'],
+  ['药屋少女的呢喃','Kusuriya no Hitorigoto'],
+  ['冰之城墙','The Ramparts of Ice','Koori no Jouheki'],
   ['FX战士久留美','FX 戰士久留美','FX Senshi Kurumi-chan','FX战士久留美 FX Senshi Kurumi-chan'],
-  ['弹珠汽水瓶里的 千岁同学 Part.2','彈珠汽水瓶裡的千歲同學','弹珠汽水瓶里的千岁同学 第2部分'],
-  ['乱世千金 倪亚‧利斯顿','Kyouran Reijou Nia Liston S01','乱世千金倪亚‧利斯顿转生为娇弱千金的弑神武人华丽无双录'],
+  ['弹珠汽水瓶里的千岁同学','彈珠汽水瓶裡的千歲同學','Chitose Is in the Ramune Bottle'],
+  ['乱世千金 倪亚‧利斯顿','Kyouran Reijou Nia Liston','乱世千金倪亚‧利斯顿转生为娇弱千金的弑神武人华丽无双录'],
   ['你好 我是受心上人所托来做恋爱药的魔女','Horemajo']
 ]
-const clean = s => s.normalize('NFKC').toLowerCase().replace(/[\p{P}\s]/gu,'')
-const names = new Map(aliases.flatMap(row=>row.map(name=>[clean(name),clean(row[0])])))
-const canonical = name => names.get(clean(name)) || clean(name)
-const firstSeason = /(?:^|[^a-z0-9])s0?1(?=e\d|[^a-z0-9]|$)|第\s*[1一]\s*[季期部]/ig
-function seasonTag(s){
-  const n=String(s||'').normalize('NFKC')
-  const m=n.match(/(?:^|[^a-z0-9])s0?([1-9])(?=e\d|[^a-z0-9]|$)|第\s*([1-9一二三四五六七八九])\s*[季期部]/i)
-  if(!m)return 0
-  const v=m[1]||m[2]
-  return Number(v)||'一二三四五六七八九'.indexOf(v)+1||0
-}
-function isMatchTerm(term){
-  return term&&term.length>=(/[^\x00-\x7f]/.test(term)?4:8)
-}
-function taskTerms(t){
-  const key=canonical(t.title)
-  const row=aliases.find(r=>canonical(r[0])===key)||[]
-  const extra=Array.isArray(t.media?.aliases)?t.media.aliases:[]
-  const season=seasonTag(t.title)||(row.some(x=>seasonTag(x)===1)&&!row.some(x=>seasonTag(x)>1)?1:0)
-  const terms=new Set()
-  for(const raw of [t.title,...row,t.media?.jp,...extra]){
-    if(!raw||typeof raw!=='string')continue
-    const c=clean(raw)
-    if(isMatchTerm(c))terms.add(c)
-    if(season<=1&&seasonTag(raw)===1){
-      const base=clean(String(raw).normalize('NFKC').replace(firstSeason,' '))
-      if(isMatchTerm(base))terms.add(base)
+const titles=(()=>{
+  const simplify=typeof require==='function'?require('./han'):typeof foldHan==='function'?foldHan:x=>x
+  const normalize=value=>simplify(String(value||'').slice(0,4096).normalize('NFKC').toLowerCase()
+    .replace(/[āáàâä]/g,'a').replace(/[ēéèêë]/g,'e').replace(/[īíìîï]/g,'i')
+    .replace(/[ōóòôö]/g,'o').replace(/[ūúùûü]/g,'u'))
+  const clean=value=>normalize(value).replace(/[^\p{L}\p{N}]/gu,'')
+  const romans={i:1,ii:2,iii:3,iv:4,v:5,vi:6,vii:7,viii:8,ix:9,x:10}
+  function numeral(n){
+    const raw=String(n||'').trim().toLowerCase()
+    if(/^\d+$/.test(raw))return Number(raw)
+    if(romans[raw])return romans[raw]
+    const cn=raw.replace(/两/g,'二')
+    const [a,b]=cn.split('十'),digit=c=>'〇一二三四五六七八九'.indexOf(c)
+    const val=b==null?digit(a):(a?digit(a):1)*10+(b?digit(b):0)
+    return val>0?val:0
+  }
+  function parse(value){
+    const text=normalize(value)
+    const seasons=new Set(),parts=new Set()
+    const stripped=text.replace(/第\s*([一二两三四五六七八九十\d]{1,3}|(?:viii|iii|vii|ii|iv|vi|ix|i|v|x)(?=\s*(?:季|期|部|部分|クール)))\s*(部分|クール|季|期|部)|(?<=[\s\p{P}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])([1-9])\s*(季|期|クール)(?![\d])|(?<![a-z'’])(?:part|cour|pt)[ ._-]*(\d{1,2}|(?:iii|ii|iv|i|v)(?=[^a-z0-9]|$))(?!\d)|(?<![a-z'’])(?:season|s)[ ._-]*(\d{1,2}|(?:viii|iii|vii|ii|iv|vi|ix|v|x)(?=[^a-z0-9]|$))(?=e\d|[^a-z0-9]|$)|(\d{1,2})(?:st|nd|rd|th)\s*(season|cour|part)\b/gu,
+      (_,cn,unit,bareNum,bareUnit,part,season,ordNum,ordUnit)=>{
+        const num=numeral(cn||bareNum||part||season||ordNum)
+        if(!num)return ' '
+        const split=Boolean(part)||unit==='部分'||unit==='クール'||bareUnit==='クール'||ordUnit==='cour'||ordUnit==='part'
+        ;(split?parts:seasons).add(num)
+        return ' '
+      })
+    const season=[...seasons][0]||0,part=[...parts][0]||0
+    const base=clean(stripped)
+    return {base,season,part,conflict:seasons.size>1||parts.size>1,
+      key:base+(season>1?'@s'+season:'')+(part>1?'@p'+part:'')}
+  }
+  const exactTranslations=new Map(),baseTranslations=new Map()
+  for(const row of aliases){
+    const isScoped=row.some(n=>{const x=parse(n);return x.season>0||x.part>0})
+    for(const name of row){
+      const p=parse(name)
+      if(isScoped)exactTranslations.set(p.key,row)
+      else if(p.base)baseTranslations.set(p.base,row)
     }
   }
-  return {season,terms:[...terms]}
-}
-function matchTask(series,tasks){
-  const hay=clean(series)
-  if(!hay||!tasks?.length)return null
-  const fs=seasonTag(series)
-  let best=null,bestScore=0,tie=false
-  for(const t of tasks){
-    const {season,terms}=taskTerms(t)
-    if(fs&&season&&fs!==season)continue
-    let score=0
-    for(const term of terms){
-      if(hay.includes(term)&&term.length>score)score=term.length
-    }
-    if(!score)continue
-    if(score>bestScore){best=t;bestScore=score;tie=false}
-    else if(score===bestScore&&best!==t){tie=true}
+  const variants=name=>{
+    const p=parse(name)
+    return exactTranslations.get(p.key)||baseTranslations.get(p.base)||[]
   }
-  return tie?null:best
-}
+  const canonical=name=>{
+    const p=parse(name)
+    const exact=exactTranslations.get(p.key)
+    if(exact)return parse(exact[0]).key
+    const baseRow=baseTranslations.get(p.base)
+    if(baseRow){
+      const base=parse(baseRow[0]).base
+      return base+(p.season>1?'@s'+p.season:'')+(p.part>1?'@p'+p.part:'')
+    }
+    return p.key
+  }
+  function profile(task){
+    const m=task.media||{},primary=parse(task.title)
+    const names=[task.title,m.jp,...(Array.isArray(m.aliases)?m.aliases:[]),...variants(task.title)]
+      .filter(x=>typeof x==='string'&&x.trim())
+    const terms=names.map(parse)
+    const season=primary.season||terms.find(t=>t.season)?.season||1
+    const part=primary.part||terms.find(t=>t.part)?.part||1
+    const accepts=p=>!p.conflict&&(!p.season||p.season===season)&&(!p.part||p.part===part)
+    return {task,season,part,accepts,terms:new Set(terms.filter(accepts).map(t=>t.base).filter(Boolean))}
+  }
+  function index(tasks){
+    const profiles=tasks.map(profile)
+    const byTerm=new Map()
+    for(const p of profiles)for(const term of p.terms){
+      if(!byTerm.has(term))byTerm.set(term,[])
+      byTerm.get(term).push(p)
+    }
+    function match(series){
+      const src=parse(series)
+      const scores=new Map(),evidence=new Map()
+      let seasonMismatch=false
+      const score=(term,weight)=>{
+        for(const p of byTerm.get(term)||[]){
+          if(!p.accepts(src)){seasonMismatch=true;continue}
+          const unmarked=(!src.season&&p.season>1)||(!src.part&&p.part>1)
+          if(!evidence.has(p))evidence.set(p,new Set())
+          evidence.get(p).add(term)
+          const bilingual=evidence.get(p).size>1
+          const points=(bilingual?98:weight)-(unmarked?25:0)
+          scores.set(p,Math.max(scores.get(p)||0,points))
+        }
+      }
+      score(src.base,100)
+      // A translated segment must stand alone, never merely be a prefix of a sequel.
+      for(const seg of String(series).split(/[\[\]【】「」《》()（）/|／｜]+|(?<=[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}])\s+(?=[a-z])|(?<=[a-z])\s+(?=[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}])/iu)){
+        const term=parse(seg).base
+        if(term!==src.base&&term.length>=3)score(term,94)
+      }
+      const ranked=[...scores].sort((a,b)=>b[1]-a[1])
+      const [winner,points=0]=ranked[0]||[]
+      const tied=points===ranked[1]?.[1]
+      return {task:!tied&&points>=90?winner.task:null,candidate:!tied?winner?.task:null,score:points,
+        reason:tied?'同名冲突':points>=90?'标题匹配':points?'季别待确认':seasonMismatch?'季别冲突':'未匹配'}
+    }
+    return {match,profiles}
+  }
+  function pick(keyword,list){
+    const candidates=(list||[]).map(item=>({item,title:item.title||item.cn||item.name||item.native||item.romaji||item.english,
+      media:{aliases:[item.native,item.romaji,item.english,...(item.synonyms||[]),...(item.aliases||[])]}}))
+    return index(candidates).match(keyword).task?.item||null
+  }
+  return {clean,parse,canonical,profile,index,pick,variants}
+})()
+const {clean,canonical}=titles
+function seasonTag(value){return titles.parse(value).season}
+function matchTask(series,tasks){return titles.index(tasks).match(series).task}
+if(typeof module!=='undefined')module.exports=titles
+
 function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,toast,render,editing,save,syncFeeds,airedCount,resourceSearch,watchSync,watchRatio,autoRss,getPlayerName=()=>'弹弹play'}) {
   const playerName=()=>String((typeof getPlayerName==='function'?getPlayerName():'')||'弹弹play')
   const open = document.getElementById('localOpen')
@@ -106,9 +172,10 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
   localStorage.setItem('historyStart',String(start))
   if(!prefs)savePrefs()
   let data, busy=false, tab=0, focus='', groups=[], byTask=new Map()
+  let engine
   function groupFiles(){
     const tasks=mediaTasks(), pool=new Map()
-    const match=new Map(tasks.map(t=>[canonical(t.title),t]))
+    engine=episodes.resolver(titles,tasks,bindings)
     byTask=new Map()
     for(const t of tasks) {
       const g={title:t.title,t,eps:new Map(),sources:new Set()}
@@ -116,10 +183,10 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
       pool.set(t.id,g)
     }
     for(const f of data.files){
-      const manual=bindings.get(f.series)
-      const t=manual?tasks.find(x=>x.id===manual.id):match.get(canonical(f.series))||feedTasks.get(byHash.get(f.hash)?.uid)||matchTask(f.series,tasks)
-      const offset=manual?manual.offset:offsetFor(f.series)
-      const ep=Number.isInteger(f.ep)&&f.ep>0&&f.ep>offset&&!f.special?f.ep-offset:'extra:'+f.file
+      const decision=engine.resolve(f,feedTasks.get(byHash.get(f.hash)?.uid))
+      const t=decision.task,ep=decision.ep||"extra:"+f.file
+      f.match=decision.reason;f.shift=decision.offset;f.review=Boolean(decision.review)
+      f.candidate=decision.candidate||null;f.suggestedOffset=decision.suggestedOffset||0
       const id=t?.id||'file:'+f.series
       if(!pool.has(id)) pool.set(id,{title:f.series,eps:new Map(),sources:new Set()})
       const g=pool.get(id)
@@ -149,7 +216,7 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
     groups.sort((a,b)=>Number(!!b.ready)-Number(!!a.ready))
   }
   function score(f){
-    return (f.play?.ratio>0 && f.play.ratio<watchRatio()?100:0)+(/v[2-9]\b/i.test(f.name)?10:0)+(/chs|jpsc|简/i.test(f.name)?3:f.sub?2:0)
+    return (f.play?.ratio>0 && f.play.ratio<watchRatio()?100:0)+Math.min(9,(f.version||1)-1)*10+(/chs|jpsc|简/i.test(f.name)?3:f.sub?2:0)
   }
   function nextState(t){
     const g=byTask.get(t.id), ep=t.media.progress+1
@@ -187,7 +254,7 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
   let jobs=[],published='', feedTasks=new Map(), byHash=new Map()
   function linkFeeds(){
     const tasks=mediaTasks()
-    const byName=new Map(tasks.map(t=>[canonical(t.title),t]))
+    const lookup=episodes.resolver(titles,tasks,bindings)
     feedTasks=new Map();byHash=new Map()
     const seriesByHash=new Map()
     for(const f of data.files){
@@ -195,16 +262,16 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
       if(!seriesByHash.has(f.hash))seriesByHash.set(f.hash,new Set())
       seriesByHash.get(f.hash).add(f.series)
     }
-    const taskNames=tasks.map(t=>canonical(t.title))
+
     for(const feed of data.feeds||[]){
-      const names=new Set([canonical(feed.name)])
+      const names=new Set()
       for(const a of feed.articles){
         if(!a.hash)continue
-        byHash.set(a.hash,feed)
-        for(const series of seriesByHash.get(a.hash)||[])names.add(canonical(series))
+        byHash.set(a.hash,byHash.has(a.hash)?null:feed)
+        for(const series of seriesByHash.get(a.hash)||[])names.add(lookup.source(series).task)
       }
-      const matches=tasks.filter((t,i)=>names.has(taskNames[i]))
-      let t=tasks.find(t=>t.media.feedUid===feed.uid)||(autoRss()?(byName.get(canonical(feed.name))||(matches.length===1?matches[0]:null)):null)
+      const matches=tasks.filter(t=>names.has(t))
+      let t=tasks.find(t=>t.media.feedUid===feed.uid)||(autoRss()?(lookup.match(feed.name).task||(matches.length===1?matches[0]:null)):null)
       if(t)feedTasks.set(feed.uid,t)
     }
     if(!editing()&&data.feeds){
@@ -230,12 +297,10 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
   function updateJobs(){
     jobs=data.downloads.map(j=>{
       const feed=byHash.get(j.hash)
-      const manual=bindings.get(j.series)
-      const g=manual?byTask.get(manual.id):byTask.get(feedTasks.get(feed?.uid)?.id)||groups.find(x=>x.t&&canonical(x.title)===canonical(j.series))||byTask.get(matchTask(j.series,mediaTasks())?.id)
-      const n=j.ep||feed?.articles.find(a=>a.hash===j.hash)?.ep||0
-      const hasTaskBinding=!!(g?.t?.id&&[...bindings.values()].some(b=>b?.id===g.t.id))
-      const offset=manual?manual.offset:(hasTaskBinding?offsetForTask(feed,g):(offsetFor(j.series)||offsetForTask(feed,g)))
-      const ep=Number.isInteger(n)&&n>0?(n>offset?n-offset:n):0
+      const article=feed?.articles.find(a=>a.hash===j.hash)
+      const release=j.kind==='unknown'&&article?article:j
+      const decision=engine.resolve(release,feedTasks.get(feed?.uid))
+      const g=byTask.get(decision.task?.id),ep=decision.ep
       const state=/error|missing/i.test(j.state)?'异常':/paused|stopped/i.test(j.state)?'暂停':/checking/i.test(j.state)?'校验中':/stalled/i.test(j.state)?'等待连接':/queued/i.test(j.state)?'排队中':'下载中'
       const idle=j.speed===0&&['等待连接','下载中'].includes(state)&&j.percent<100
       const since=idle?(idleSince.get(j.hash)??Date.now()):0
@@ -250,9 +315,9 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
     for(const feed of data.feeds||[]){
       const g=byTask.get(feedTasks.get(feed.uid)?.id)
       if(!g||feed.error)continue
-      const offset=offsetForTask(feed,g)
+      const known=episodes.hashEpisodes(g.eps)
       for(const a of feed.articles){
-        const ep=a.ep>offset?a.ep-offset:a.ep
+        const ep=known.get(a.hash)??engine.resolve(a,g.t).ep
         if(ep>0&&(!g.t.media.total||ep<=g.t.media.total))g.published=Math.max(g.published,ep)
       }
     }
@@ -263,25 +328,6 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
     const summary={online:data.online,issues:subscriptionIssues(),ready,jobs:jobs.filter(j=>!byTask.get(j.id)?.t.hideInWidget)}
     const key=JSON.stringify(summary)
     if(key!==published){desktop.publishLibrary(summary);published=key}
-  }
-  function offsetFor(series){
-    return series==='Koori no Jouheki'?14:series==='彈珠汽水瓶裡的千歲同學'?13:0
-  }
-  function offsetForTask(feed,g){
-    const feedName=feed?.name||''
-    const feedKey=feedName?canonical(feedName):''
-    if(g?.t?.id){
-      const bound=[]
-      for(const [series,b] of bindings){
-        if(b?.id===g.t.id&&Number.isInteger(b.offset)&&b.offset>=0)bound.push({series,offset:b.offset})
-      }
-      if(bound.length){
-        const exact=feedKey&&bound.find(x=>x.series===feedName||canonical(x.series)===feedKey)
-        const positive=bound.find(x=>x.offset>0)
-        return (exact&&exact.offset>0?exact:positive||exact||bound[0]).offset
-      }
-    }
-    return offsetFor(feedName)||(feedName.includes('弹珠汽水瓶')?13:0)
   }
   function downloadLine(id){
     const all=jobs.filter(j=>j.id===id&&(byTask.get(id)?.ready||j.ep!==byTask.get(id)?.next))
@@ -315,7 +361,7 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
   function review(feed){
     const g=byTask.get(feedTasks.get(feed.uid)?.id)
     const checks={}
-    const issues=feedHealth(feed,g,jobs.filter(j=>j.id===g?.t.id),Date.now(),checks,offsetForTask(feed,g))
+    const issues=feedHealth(feed,g,jobs.filter(j=>j.id===g?.t.id),Date.now(),checks,a=>g?engine.resolve(a,g.t).ep:0)
     const key=JSON.stringify([feed.uid,feed.name])
     const signature=JSON.stringify([issues,checks.missing])
     const tracked=data.online&&!scanError&&issues.length>0&&(feed.error||g?.t.media.status==='watching')
@@ -407,17 +453,23 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
         if(Number.isInteger(ep)&&g.eps.get(ep).length>1)cls.push('has-multi')
         return '<button class="'+cls.join(' ')+'" aria-pressed="'+(n===ep)+'" data-ep="'+esc(ep)+'" data-group="'+i+'">'+esc(text)+'</button>'
       }
+      const allFiles=[...g.eps.values()].flat()
+      const reviewFiles=allFiles.filter(f=>f.review)
+      const quickFile=!g.t?reviewFiles.find(f=>f.candidate):null
       return '<article data-library-group="'+i+'"><div class="line"><div><b>'+esc(g.title)+'</b><p>'+labels.join('　')+'</p></div>'+
         '<button class="btn primary" data-play="'+file.index+'">▶ '+(resume?'继续':'播放')+label+'</button>'+
         (showMark?'<button class="btn" data-seen="'+i+'" data-number="'+n+'">'+mark+'</button>':'')+'</div>'+
+        (reviewFiles.length?'<div class="review-bar"><span>匹配待确认 · '+esc(reviewFiles[0].match||'请核对关联与集数')+'</span>'+(quickFile?'<button class="btn primary" data-confirm-bind="'+quickFile.index+'" data-target-id="'+esc(quickFile.candidate.id)+'" data-offset="'+(quickFile.suggestedOffset||0)+'">确认关联为「'+esc(quickFile.candidate.title)+'」'+(quickFile.suggestedOffset?'（减 '+quickFile.suggestedOffset+'）':'')+'</button>':'')+'</div>':'')+
         (gaps.length?'<div class="gaps">本地缺集 '+gaps.map(ep=>findButton(g.title,ep,'找第 '+ep+' 话')).join('')+'</div>':'')+
         '<div class="episodes">'+g.order.map(ep=>button(ep,ep+(g.eps.get(ep).length>1?' ·'+g.eps.get(ep).length:''))).join('')+'</div>'+
         (g.extras.length?'<div class="episodes extras"><small>番外 / 其他</small>'+g.extras.map((ep,idx)=>button(ep,g.eps.get(ep)[0].ep||'文件 '+(idx+1))).join('')+'</div>':'')+
         '<section>'+versions(g,n)+'</section>'+
-        '<details><summary>关联番剧和调整集数</summary>'+[...g.sources].map(s=>{
+        '<details'+(reviewFiles.length&&!g.t?' open':'')+'><summary>关联番剧和调整集数</summary>'+[...g.sources].map(s=>{
           const f=data.files.find(x=>x.series===s)
-          const offset=bindings.get(s)?.offset??offsetFor(s)
-          return '<div class="bind">'+esc(s)+'<select aria-label="关联追番"><option value="">不关联</option>'+mediaTasks().map(t=>'<option value="'+esc(t.id)+'" '+(t===g.t?'selected':'')+'>'+esc(t.title)+'</option>').join('')+'</select> 文件集数减去 <input type="number" aria-label="集数偏移" value="'+offset+'"><button class="btn" data-bind="'+f.index+'">保存</button></div>'
+          const saved=bindings.get(s)
+          const selectedId=saved?saved.id:(g.t?.id||f.candidate?.id||'')
+          const offset=saved?.offset??(f.shift||f.suggestedOffset||0)
+          return '<div class="bind">'+esc(s)+'<select aria-label="关联追番"><option value="">不关联</option>'+mediaTasks().map(t=>'<option value="'+esc(t.id)+'" '+(t.id===selectedId?'selected':'')+'>'+esc(t.title)+'</option>').join('')+'</select> 文件集数减去 <input type="number" aria-label="集数偏移" value="'+offset+'"><button class="btn" data-bind="'+f.index+'">保存</button></div>'
         }).join('')+'</details></article>'
     }).join('')||'<p>这里没有匹配的番剧。去「全部番剧」看看本地文件。</p>'
   }
@@ -425,7 +477,7 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
     const list=g.eps.get(n)
     return list.map((f,i)=>{
       const p=f.play,meta=episodes.describe(f.name)
-      const info=[meta.group,meta.lang,meta.quality,episodes.size(f.size),f.sub?'外挂字幕':'',p?episodes.position(p)+'（'+Math.floor(p.ratio*100)+'%）':''].filter(Boolean).join(' · ')
+      const info=[f.review?f.match+' · 请核对':f.shift?'原第 '+f.ep+' 话':f.match,f.version>1?'v'+f.version:'',meta.group,meta.lang,meta.quality,episodes.size(f.size),f.sub?'外挂字幕':'',p?episodes.position(p)+'（'+Math.floor(p.ratio*100)+'%）':''].filter(Boolean).join(' · ')
       return '<div class="version"><button data-play="'+f.index+'" class="file" title="'+esc(f.name)+'"><strong>▶ '+esc(info||f.name)+'</strong><span>'+esc(f.name)+'</span></button>'+
         (list.length>1?(i?'<button class="btn" data-default="'+f.index+'" data-number="'+n+'">设为默认</button>':'<small>默认播放</small>'):'')+
         '<button class="btn" data-reveal="'+f.index+'">文件位置</button></div>'
@@ -535,7 +587,11 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
         if(!data.online&&await decide('仍然播放？','qB 未连接，暂时无法核对文件是否完整。','继续播放')!=='ok')return
         await desktop.playLocal(f.file)
         if(panel.open)hint.textContent='已发送到'+pName+' · '+f.series
-      }catch{if(panel.open)hint.textContent='播放失败，请刷新并检查'+pName+'路径';else toast('无法打开视频，请刷新本地库')}
+      }catch(err){
+        const msg=err?.message?.split('Error: ').at(-1)||''
+        if(panel.open)hint.textContent=msg&&/[一-龥]/.test(msg)?msg:'播放失败，请刷新并检查'+pName+'路径'
+        else toast(msg&&/[一-龥]/.test(msg)?msg:'无法打开视频，请刷新本地库或检查播放器路径')
+      }
     }
     if(d.ep!=null){
       const g=groups[d.group],ep=d.ep.startsWith('extra:')?d.ep:Number(d.ep)
@@ -551,12 +607,22 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
         paint()
       }
     }
+    if(d.confirmBind!=null){
+      const f=data.files[d.confirmBind]
+      const targetId=d.targetId||''
+      const offset=Number(d.offset)||0
+      if(!f||!targetId)return
+      bindings.set(f.series,{id:targetId,offset})
+      localStorage.setItem('localBindings',JSON.stringify([...bindings]));savePrefs()
+      focus='';panel.classList.remove('single');linkFeeds();render();paint();hint.textContent='已确认并记住此番剧关联'
+      return
+    }
     if(d.bind!=null){
       const row=b.parentElement, offset=row.querySelector('input').valueAsNumber
       if(!Number.isInteger(offset)||Math.abs(offset)>9999){hint.textContent='请输入有效整数';return}
       bindings.set(data.files[d.bind].series,{id:row.querySelector('select').value,offset})
       localStorage.setItem('localBindings',JSON.stringify([...bindings]));savePrefs()
-      focus='';panel.classList.remove('single');render();paint();hint.textContent='已保存番剧关联'
+      focus='';panel.classList.remove('single');linkFeeds();render();paint();hint.textContent='已保存番剧关联'
     }
   })
   function advanceProgress(){
@@ -671,13 +737,13 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
     const g=groups.find(x=>x.t&&canonical(x.title)===key)||groups.find(x=>[...x.sources].some(n=>canonical(n)===key))||byTask.get(matchTask(title,mediaTasks())?.id)
     const feeds=(data?.feeds||[]).filter(f=>g?.t?feedTasks.get(f.uid)?.id===g.t.id:canonical(f.name)===key)
     const local=new Map(),localAll=new Map()
-    for(const f of data?.files||[])if(f.hash)localAll.set(f.hash,f.series)
-    for(const [n,versions] of g?.eps||[])for(const f of versions)if(f.hash&&Number.isInteger(n))local.set(f.hash,n)
-    return {g,feeds,local,localAll,allJobs:jobs,libraryReady:!!data&&!scanError,offset:series=>bindings.get(series)?.offset??offsetFor(series),
+    for(const f of data?.files||[])if(f.hash)localAll.set(f.hash.toLowerCase(),f.series)
+    for(const [hash,n] of episodes.hashEpisodes(g?.eps||[]))local.set(hash,n)
+    return {g,feeds,local,localAll,allJobs:jobs,libraryReady:!!data&&!scanError,engine,
       jobs:jobs.filter(j=>g?.t?j.id===g.t.id:canonical(j.title)===key)}
   }
   return {alerts,isReady:()=>!!data&&!scanError,isReadyFor:id=>!scanError&&!!byTask.get(id)?.ready,online:()=>!!data?.online&&!scanError,resources,buttons,downloadLine,nextState,rssState,savePrefs,refresh,
-    update:()=>{if(data){groupFiles();resourceSearch.sync()}},
+    update:()=>{if(data){linkFeeds();groupFiles();resourceSearch.sync()}},
     repaint:()=>{if(panel.open)paint()}
   }
 }

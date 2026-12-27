@@ -28,20 +28,27 @@ assert.equal(hash('magnet:?xt=urn:btih:'+'a'.repeat(40)+'&xt=bad'),'')
 // Regression: bilingual / S01-omitted / jp-title local filenames must match the right anime,
 // while conflicting seasons must not cross-match.
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm')
+const hanSrc=fs.readFileSync(path.join(__dirname,'../han.js'),'utf8')
 const libSrc=fs.readFileSync(path.join(__dirname,'../library.js'),'utf8')
 const helperSrc=libSrc.slice(0,libSrc.indexOf('function createLibrary('))
 const ctx=vm.createContext({})
-vm.runInContext(helperSrc+'\nthis.matchTask=matchTask;this.seasonTag=seasonTag',ctx)
+vm.runInContext(hanSrc+'\n'+helperSrc+'\nthis.matchTask=matchTask;this.seasonTag=seasonTag;this.titles=titles',ctx)
 const taskNia={id:'nia',title:'乱世千金 倪亚·利斯顿',media:{jp:'凶乱令嬢ニア・リストン'}}
-const taskIce1={id:'ice1',title:'冰之城墙',media:{}}
-const taskIce2={id:'ice2',title:'冰之城墙 第2期',media:{}}
-const taskApo3={id:'apo3',title:'药屋少女的呢喃 第3期',media:{}}
+const taskIce1={id:'ice1',title:'冰之城墙',media:{total:24}}
+const taskIce2={id:'ice2',title:'冰之城墙 第2期',media:{total:12}}
+const taskApo3={id:'apo3',title:'药屋少女的呢喃 第3期',media:{total:24}}
 const sampleTasks=[taskNia,taskIce1,taskIce2,taskApo3]
 assert.equal(ctx.matchTask(parse('[Prejudice-Studio] 乱世千金倪亚·利斯顿转生为娇弱千金的弑神武人华丽无双录 Kyouran Reijou Nia Liston - 12 [B-Intl WEB-DL 1080P AVC 8Bit AAC MKV][简繁内封].mkv').series,sampleTasks),taskNia)
 assert.equal(ctx.matchTask(parse('亂世千金倪亞．利斯頓 「凶乱令嬢ニア・リストン」 Nia Liston The Merciless Maiden S01E12 1080p 多國字幕.mkv').series,sampleTasks),taskNia)
 assert.equal(ctx.matchTask('Kyouran Reijou Nia Liston',sampleTasks),taskNia)
 assert.equal(ctx.matchTask('Kyouran Reijou Nia Liston S02',sampleTasks),null)
-assert.equal(ctx.matchTask(parse('[SweetSub][冰之城墙][Koori no Jouheki][25][1080P][简日双语].mkv').series,sampleTasks),taskIce2)
+// Unmarked series title matches Season 1; explicit S02 matches Season 2; continuous ep 25 resolves to Season 2 ep 1 via resolver.
+assert.equal(ctx.matchTask(parse('[SweetSub][冰之城墙][Koori no Jouheki][05][1080P][简日双语].mkv').series,sampleTasks),taskIce1)
+assert.equal(ctx.matchTask(parse('[SweetSub][冰之城墙][The Ramparts of Ice S02][01][1080P].mkv').series,sampleTasks),taskIce2)
+const iceRes=episodes.resolver(ctx.titles,sampleTasks).resolve(episodes.parseRelease('[SweetSub][冰之城墙][Koori no Jouheki][25][1080P][简日双语].mkv'))
+assert.equal(iceRes.task,taskIce2)
+assert.equal(iceRes.ep,1)
+assert.equal(iceRes.offset,24)
 assert.equal(ctx.matchTask('冰之城墙 S01',sampleTasks),taskIce1)
 assert.equal(ctx.matchTask('冰之城墙 第2期',sampleTasks),taskIce2)
 assert.equal(ctx.matchTask('药屋少女的呢喃 S02',sampleTasks),null)

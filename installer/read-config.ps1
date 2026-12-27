@@ -1,6 +1,7 @@
-﻿param([string]$Out)
+﻿param([string]$Out, [string]$DataDir = '')
 $ErrorActionPreference='Stop'
-$file=Join-Path $env:LOCALAPPDATA 'ZhuifanbenLite\todos.json'
+$baseDir = if ($DataDir) { $DataDir } elseif ($env:ZFB_DATA_DIR) { $env:ZFB_DATA_DIR } else { Join-Path $env:LOCALAPPDATA 'ZhuifanbenLite' }
+$file=Join-Path $baseDir 'todos.json'
 $lines=@('[Settings]')
 if(Test-Path -LiteralPath $file){
  $raw=Get-Content -LiteralPath $file -Raw -Encoding utf8

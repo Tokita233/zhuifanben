@@ -30,19 +30,14 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
     previous?.focus()
   }
   function episode(s,row){
-    const local=s.local.get(row.hash)
-    if(local&&!episodes.pack.test(row.title))return local
-    const raw=row.raw
-    if(!raw)return 0
-    const name=clean(row.title)
-    for(const series of s.series||[]){
-      const offset=s.offset(series)
-      if(offset&&name.includes(clean(series))){
-        if(raw>offset)return raw-offset
-        if(!/S\d+E|第\s*\d+\s*[季期]/i.test(row.title))return 0
-      }
-    }
-    return raw
+    row.review=false
+    row.reviewReason=''
+    if(s.local.has(row.hash))return s.local.get(row.hash)
+    if(!row.raw||!s.g?.t||!s.engine)return row.raw
+    const result=s.engine.resolve(row.release,row.sources.has("RSS")?s.g.t:null)
+    row.review=result.task!==s.g.t||Boolean(result.review)
+    row.reviewReason=row.review?(result.reason||'需人工核对'):''
+    return row.review?0:result.ep
   }
   function merge(s,list,source){
     for(const item of list){
@@ -51,10 +46,11 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
       const old=s.rows.get(hash)
       const title=String(item.title||'未命名')
       const meta=episodes.describe(title)
+      const release=old?.release||episodes.parseRelease(title)
       const row=old||{hash,title,group:meta.group||'未标组',quality:meta.quality||'未知清晰度',lang:meta.lang||'未知字幕',
-        raw:episodes.number(title),sources:new Set(),magnet:item.magnet}
-      row.ep=episode(s,row)
+        release,raw:release.kind==="episode"?release.ep:0,sources:new Set(),magnet:item.magnet}
       row.sources.add(source)
+      row.ep=episode(s,row)
       if(item.magnet.length>row.magnet.length)row.magnet=item.magnet
       if(item.size)row.size=item.size
       if(/^https?:\/\//i.test(item.href))row.href=item.href
@@ -72,7 +68,7 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
     const t=s.g?.t||mediaTasks().find(x=>canonical(x.title)===canonical(q))
     s.done=t?.media.progress||0
     s.aired=t?airedCount(t):0
-    const variants=aliases.find(row=>canonical(row[0])===canonical(q))||[]
+    const variants=titles.variants(q)
     s.series=new Set([...(s.g?.sources||[]),...variants])
     s.preferred.clear()
     for(const [n,files] of s.g?.eps||[]){
@@ -196,22 +192,11 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
     }catch{if(request===s.queueRequest){s.connection='qB 未连接';s.queue.clear()}}
     if(state===s)render()
   }
-  function status(r){
-    const s=state
-    const job=s.jobsByHash.get(r.hash)
-    const exact=s.local.has(r.hash)?'本地已有':s.localAll?.has(r.hash)?(s.g?.t?'本地已有（未关联此番）':'本地已有'):job?job.state+' '+job.percent+'%':s.queue.get(r.hash)
-    let other=''
-    if(r.ep&&s.g?.eps.has(r.ep))other='本地已有其他版本'
-    else if(r.ep&&(s.active.has(r.ep)||s.queuedEpisodes.has(r.ep)))other='qB 里已经有这一集的下载任务'
-    else if(r.ep&&s.completedEpisodes?.has(r.ep))other=s.g?.t?'本地已有其他版本（未关联此番）':'本地已有其他版本'
-    const limit=Math.max(s.aired,s.g?.published||0,s.g?.order.at(-1)||0)
-    const missing=r.ep>s.done&&!other&&!exact&&(!limit||r.ep<=limit)
-    return {exact,other,missing}
-  }
+  function status(r){return episodes.resourceStatus(state,r)}
   function render(){
     const s=state,all=[...s.rows.values()]
     s.queuedEpisodes=new Set(all.filter(r=>s.jobsByHash.has(r.hash)||pending.has(r.hash)||(s.queue.has(r.hash)&&s.queue.get(r.hash)!=='qB 已完成')).map(r=>r.ep))
-    s.completedEpisodes=new Set(all.filter(r=>s.localAll?.has(r.hash)||s.queue.get(r.hash)==='qB 已完成').map(r=>r.ep))
+    s.completedEpisodes=new Set(all.filter(r=>s.queue.get(r.hash)==='qB 已完成').map(r=>r.ep))
     const rss=$('resRSS')
     const candidates=all.filter(r=>r.sources.has('蜜柑')&&r.raw&&(!s.filters.group||r.group===s.filters.group))
     s.rssTarget=s.filters.group?(candidates.find(c=>c.bangumiId&&c.subtitleGroupId)||candidates[0]||null):null
@@ -264,14 +249,14 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
     let index=0
     const html=rows.map(r=>{
       const {exact,other,missing}=status(r)
-      const label=exact||other||(missing&&s.g?.t?'待补':r.ep&&r.ep<=s.done?'已看':'')
+      const label=exact||other||(r.review?'匹配待确认'+(r.reviewReason?' · '+r.reviewReason:''):'')||(missing&&s.g?.t?'待补':r.ep&&r.ep<=s.done?'已看':'')
       const heading=!latest&&last!==r.ep?'<div class="res-heading">'+(r.ep?'第 '+r.ep+' 话':'合集 / 其他')+'</div>':''
       last=r.ep
-      const meta=[latest&&r.ep?'第 '+r.ep+' 话':'',s.preferred.has(r.group)?'常用组':'',r.lang,r.quality,fmtSize(r.size),r.time?new Date(r.time).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',year:'numeric',hour12:false}):'',[...r.sources].join(' / ')].filter(Boolean)
+      const meta=[r.release.version>1?'v'+r.release.version:'',latest&&r.ep?'第 '+r.ep+' 话':'',s.preferred.has(r.group)?'常用组':'',r.lang,r.quality,fmtSize(r.size),r.time?new Date(r.time).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',year:'numeric',hour12:false}):'',[...r.sources].join(' / ')].filter(Boolean)
       const blocked=pending.has(r.hash)||s.connection!=='qB 已连接'||!s.libraryReady
       const canRssRow=desktop?.subscribeRSS&&r.sources.has('蜜柑')&&r.raw
       const menu='releaseMenu'+index++
-      return heading+'<article class="res-row'+(exact?(exact.includes('未关联')?' unlinked':' present'):'')+'" data-hash="'+r.hash+'"><div><div class="t">'+esc(r.title)+'</div><div class="m">'+(label?'<b>'+esc(label)+'</b>':'')+esc(meta.join(' · '))+'</div></div><div class="a">'+
+      return heading+'<article class="res-row'+(exact?(exact.includes('未关联')?' unlinked':' present'):r.review?' review':'')+'" data-hash="'+r.hash+'"><div><div class="t">'+esc(r.title)+'</div><div class="m">'+(label?'<b>'+esc(label)+'</b>':'')+esc(meta.join(' · '))+'</div></div><div class="a">'+
         (exact?'':'<button class="btn primary" data-op="add" '+(blocked?'disabled':'')+'>'+(pending.has(r.hash)?'正在添加…':other?'下载其他版本':'用 qB 下载')+'</button>')+
         '<button class="btn ghost" aria-label="更多资源操作" style="anchor-name:--'+menu+'" popovertarget="'+menu+'">•••</button>'+
         '<div class="menu" popover id="'+menu+'" style="position-anchor:--'+menu+'">'+
@@ -666,6 +651,10 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
     }
     const {other,exact}=status(r)
     if(exact||pending.has(r.hash))return
+    if(r.review){
+      const why=r.reviewReason?'原因：'+r.reviewReason+'\n':''
+      if(await decide('番剧或集数未确认',why+r.title+'\n请核对季别及集数后再下载。','确认下载')!=='ok'||state!==s||status(r).exact||pending.has(r.hash))return
+    }
     if(other){
       const ok=await decide('还要下载第 '+r.ep+' 话的其他版本吗？',other+'。原文件和下载任务都会保留。添加前请确认文件名没有重复。\n\n'+r.title,'下载其他版本')
       if(ok!=='ok'||state!==s||status(r).exact||pending.has(r.hash)||!s.libraryReady||s.connection!=='qB 已连接')return

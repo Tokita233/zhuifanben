@@ -6,7 +6,8 @@ const net = require('./netproxy');
 const ag = require('./ag');
 
 const BASE = 'https://api.bgm.tv';
-const UA = 'Zhuifanben/3.1.1 (https://github.com/Tokita233/zhuifanben)';
+const pkg = require('../package.json');
+const UA = 'Zhuifanben/' + (pkg.version || '3.2.0') + ' (https://github.com/Tokita233/zhuifanben)';
 const CALENDAR_TTL_MS = 30 * 60 * 1000;
 
 function httpsUrl(u) {
@@ -186,22 +187,7 @@ async function fetchCalendar(cacheDir, opts) {
   }
 }
 
-function pickBest(list, keyword) {
-  const key = ag.normName(keyword);
-  if (!key) return null;
-  let best = null, bestScore = 0;
-  for (const m of list || []) {
-    for (const n of [m.cn, m.native]) {
-      const k = ag.normName(n);
-      if (!k || k.length < 2) continue;
-      let s = 0;
-      if (k === key) s = 1000;
-      else if (k.includes(key) || key.includes(k)) s = 500 + Math.min(k.length, key.length);
-      if (s > bestScore) { bestScore = s; best = m; }
-    }
-  }
-  return bestScore >= 500 ? best : null;
-}
+function pickBest(list,keyword){ return require('../library').pick(keyword,list) }
 
 async function enrichTitle(keyword) {
   const list = await searchAnime(keyword, { limit: 8, timeoutMs: 10000 });

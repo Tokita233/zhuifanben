@@ -178,7 +178,7 @@ async function torrents(suffix=''){
 }
 const unfinished=j=>j.progress<1 || /checking|missingFiles|error|moving/i.test(j.state)
 function progress(rows){
-  return rows.map(j=>({name:j.name,hash:j.hash.toLowerCase(),...parse(path.basename(j.content_path)),
+  return rows.map(j=>({name:j.name,hash:j.hash.toLowerCase(),...episodes.fileRelease(path.relative(root,j.content_path)),
     percent:Math.floor(j.progress*100),speed:j.dlspeed>0?Math.max(1,Math.round(j.dlspeed/1024)):0,state:j.state}))
 }
 async function transfers(){
@@ -216,7 +216,7 @@ async function walkRoot(dir, incomplete) {
             id,
             baseKey: id.replace(video, ''),
             dirKey: key(path.dirname(file)),
-            item: { file, name, size: stat.size, ...parse(file), mtime: stat.mtimeMs }
+            item: { file, name, size: stat.size, ...episodes.fileRelease(path.relative(dir,file)), mtime: stat.mtimeMs }
           }
         } catch (err) {
           if (err && (err.code === 'ENOENT' || err.code === 'EACCES' || err.code === 'EPERM')) return null
@@ -282,13 +282,21 @@ async function scan(force=false) {
     return false
   }
   const files = []
+  function completedHash(id){
+    while(id&&id!==key(scanRoot)){
+      if(completed.has(id))return completed.get(id)
+      const parent=path.dirname(id)
+      if(parent===id)break
+      id=parent
+    }
+  }
   for (const r of rawFiles) {
     if (isIncomplete(r.id)) continue
     files.push({
       ...r.item,
       sub: subs.has(r.baseKey),
       play: history.get(r.id),
-      hash: completed.get(r.id) || completed.get(r.dirKey)
+      hash: completedHash(r.id)
     })
   }
   allowed = new Set(files.map(f=>f.file))
@@ -296,6 +304,7 @@ async function scan(force=false) {
 }
 function play(file) {
   if (!allowed.has(file)||!safeFile(file)) throw Error('请刷新本地库')
+  if (!player || !fs.existsSync(player)) throw Error('未找到播放器，请在「设置 → 下载与播放」中重新选择播放器')
   return new Promise((resolve,reject)=>{
     const child = spawn(player,[file],{detached:true,stdio:'ignore'})
     child.once('error',reject)

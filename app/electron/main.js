@@ -513,22 +513,7 @@ function setNotifyEnabled(v) {
  * 兜底数据源：Anime Garden /subjects（中文可查，但接口偏慢）
  * 资源磁链：Anime Garden /resources（聚合动漫花园/蜜柑/萌番组）+ 蜜柑计划直连解析
  */
-function pickByKeyword(list, keyword) {
-  const key = ag.normName(keyword);
-  if (!key) return null;
-  let best = null, bestScore = 0;
-  (list || []).forEach((m) => {
-    [m.native, m.romaji, m.english, ...(m.synonyms || [])].forEach((n) => {
-      const k = ag.normName(n);
-      if (!k || k.length < 3) return;
-      let s = 0;
-      if (k === key) s = 1000;
-      else if (k.indexOf(key) >= 0 || key.indexOf(k) >= 0) s = 500 + Math.min(k.length, key.length);
-      if (s > bestScore) { bestScore = s; best = m; }
-    });
-  });
-  return bestScore >= 100 ? best : null;
-}
+
 
 async function enrichTitle(keyword, jpName) {
   const tries = [];
@@ -538,7 +523,7 @@ async function enrichTitle(keyword, jpName) {
   for (let i = 0; i < tries.length; i++) {
     try {
       const list = await anilist.searchAnime(tries[i]);
-      const hit = pickByKeyword(list, tries[i]);
+      const hit = anilist.pick(list, tries[i]);
       if (hit) {
         const aliases = Array.from(new Set(
           [hit.native, hit.romaji, hit.english, ...(hit.synonyms || [])].filter(Boolean)
