@@ -1,11 +1,11 @@
 // 蜜柑可能沿用全季连号。优先使用同一下载任务对应的本地集数。
-function feedHealth(feed,g,downloads,now=Date.now(),actions={}){
+function feedHealth(feed,g,downloads,now=Date.now(),actions={},customOffset=null){
   actions.missing=[]
   actions.stopped=[]
   const warnings=[]
   if(feed.error)warnings.push('订阅读取异常 · 仅有缓存，暂停漏集和停更判断')
   if(!g)return warnings
-  const offset=feed.name.includes('弹珠汽水瓶')?13:0
+  const offset=Number.isInteger(customOffset)&&customOffset>=0?customOffset:(feed.name.includes('弹珠汽水瓶')?13:0)
   const done=g.t.media.progress||0, have=new Map(), groups=new Map(), published=new Map()
   for(const [n,versions] of g.eps)for(const f of versions)if(f.hash)have.set(f.hash,n)
   const active=new Set(downloads.map(j=>j.ep))

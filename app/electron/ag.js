@@ -5,9 +5,8 @@
 const net = require('./netproxy');
 
 const BASE = 'https://api.animes.garden';
-const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36';
 
-function getJson(url){ return net.fetchJson(url,{ timeoutMs:20000 }); }
+function getJson(url) { return net.fetchJson(url, { timeoutMs: 20000 }); }
 
 // 标题归一化：去掉季/期/话数等噪声与标点，用于跨源匹配
 function normName(s) {
@@ -28,7 +27,7 @@ async function searchSubjects(keyword) {
   return list.map((s) => ({
     id: s.id,
     name: s.name || '',
-    aliases: (s.search && s.search.include) || [],
+    aliases: Array.isArray(s.search && s.search.include) ? s.search.include.filter(Boolean) : [],
     activedAt: s.activedAt || ''
   }));
 }
@@ -52,7 +51,7 @@ function pickSubject(keyword, list) {
   return bestScore >= 60 ? best : null;
 }
 
-// 补全一条作品资料：返回 {ok, activedAt:'YYYY-MM-DD', name, matched}
+// 补全一条作品资料：返回 {ok, activedAt:'YYYY-MM-DD', matched, aliases[], candidates[]}
 async function enrichTitle(keyword) {
   const list = await searchSubjects(keyword);
   const hit = pickSubject(keyword, list);
@@ -61,6 +60,7 @@ async function enrichTitle(keyword) {
     ok: true,
     matched: hit.name,
     activedAt: (hit.activedAt || '').slice(0, 10),
+    aliases: hit.aliases || [],
     candidates: list.slice(0, 5).map((s) => s.name)
   };
 }

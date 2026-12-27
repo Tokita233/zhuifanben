@@ -77,4 +77,190 @@ assert.equal(st4.missing,true)
 assert.equal(st4.paused,false)
 console.log('停更期按钮状态检查通过')
 
+// Unified episodes.parseFile & extended patterns (話, 【05】, [04(52)], EP05/Ep.05, paths, specials)
+const test=require('node:test'),os=require('node:os'),http=require('node:http')
+const lib=require('./library')
+
+test('episodes.parseFile unified patterns and library.parse delegation',()=>{
+  for(const [input,expected] of [
+    ['[Group] 某番剧 第05話 [1080p].mkv',{series:'某番剧',ep:5}],
+    ['[Group] 某番剧 【05】[1080p].mkv',{series:'某番剧',ep:5}],
+    ['[乙] 例子 [04(52)][1080p].mkv',{series:'例子',ep:4}],
+    ['[乙] 例子 [04 (52)][1080p].mkv',{series:'例子',ep:4}],
+    ['[Group] Example EP05 [1080p].mkv',{series:'Example',ep:5}],
+    ['[Group] Example Ep.05 [1080p].mkv',{series:'Example',ep:5}],
+    ['D:\\Anime\\Sub\\[Group] 某番剧 第05話 [1080p].mkv',{series:'某番剧',ep:5}],
+    ['/mnt/anime/[Group] Example EP05 [1080p].flv',{series:'Example',ep:5}],
+    ['[Group] Example - OVA 01 [1080p].mkv',{series:'Example',ep:0,special:true}]
+  ]){
+    assert.deepEqual(episodes.parseFile(input),expected)
+    assert.deepEqual(parse(input),expected)
+  }
+  assert.equal(episodes.number('[Group] 某番剧 第05話 [1080p].mkv'),5)
+  assert.equal(episodes.number('[Group] 某番剧 【05】[1080p].mkv'),5)
+  assert.equal(episodes.number('[乙] 例子 [04 (52)][1080p].mkv'),4)
+  assert.equal(episodes.number('[Group] Example EP05 [1080p].mkv'),5)
+  assert.equal(episodes.number('[Group] Example Ep.05 [1080p].mkv'),5)
+  assert.equal(episodes.number('[BeanSub][Kusuriya no Hitorigoto S3][11_59][CHS][1080P]'),11)
+
+  // Verify episodes.js runs cleanly in browser-like global context without Node require/module
+  const browserCtx=vm.createContext({})
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'../episodes.js'),'utf8')+'\nthis.episodes=episodes',browserCtx)
+  assert.deepEqual({...browserCtx.episodes.parseFile('D:\\Anime\\[Group] 某番剧 第05話 [1080p].mkv')},{series:'某番剧',ep:5})
+})
+
+test('async library scan, expanded media/sub formats, cookie auth, and torrentAction',async(t)=>{
+  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'zhuifan-lib-test-'))
+  const showDir=path.join(tmp,'Show')
+  fs.mkdirSync(showDir,{recursive:true})
+  const fFlv=path.join(showDir,'[Group] Example EP01 [1080p].flv')
+  const fWmv=path.join(showDir,'[Group] Example 【02】[1080p].wmv')
+  const fRmvb=path.join(showDir,'[Group] Example 第03話 [1080p].rmvb')
+  fs.writeFileSync(fFlv,'video1')
+  fs.writeFileSync(fWmv,'video2')
+  fs.writeFileSync(fRmvb,'video3')
+  fs.writeFileSync(path.join(showDir,'[Group] Example EP01 [1080p].vtt'),'WEBVTT')
+  fs.writeFileSync(path.join(showDir,'[Group] Example 【02】[1080p].chs.sup'),'SUP')
+  fs.writeFileSync(path.join(showDir,'[Group] Example 第03話 [1080p].sub'),'SUB')
+
+  const validHash='a'.repeat(40)
+  let loginCalls=0, stopCalls=0, pauseCalls=0, startCalls=0, resumeCalls=0, deleteCalls=[], useQb4=false
+  let torrentState='downloading', torrentProgress=0.5
+
+  const server=http.createServer((req,res)=>{
+    const chunks=[]
+    req.on('data',c=>chunks.push(c))
+    req.on('end',()=>{
+      const body=Buffer.concat(chunks).toString('utf8')
+      if(req.url==='/api/v2/auth/login'){
+        loginCalls++
+        const params=new URLSearchParams(body)
+        if(params.get('username')==='admin'&&params.get('password')==='secret'){
+          res.writeHead(200,{'Set-Cookie':'SID=test-sid-123; HttpOnly; Path=/'})
+          res.end('Ok.')
+        }else{
+          res.writeHead(200)
+          res.end('Fails.')
+        }
+        return
+      }
+      if(!String(req.headers.cookie||'').includes('SID=test-sid-123')){
+        res.writeHead(403)
+        res.end('Forbidden')
+        return
+      }
+      if(req.url==='/api/v2/app/version'){
+        res.writeHead(200);res.end('v5.0.3');return
+      }
+      if(req.url.startsWith('/api/v2/torrents/info')){
+        res.writeHead(200,{'Content-Type':'application/json'})
+        res.end(JSON.stringify([{
+          name:'Example EP01',hash:validHash,content_path:fFlv,
+          progress:torrentProgress,dlspeed:102400,state:torrentState
+        }]))
+        return
+      }
+      if(req.url.startsWith('/api/v2/rss/items')){
+        res.writeHead(200,{'Content-Type':'application/json'})
+        res.end(JSON.stringify({}))
+        return
+      }
+      if(req.url==='/api/v2/torrents/stop'){
+        stopCalls++
+        if(useQb4){res.writeHead(404);res.end('Not Found');return}
+        res.writeHead(200);res.end();return
+      }
+      if(req.url==='/api/v2/torrents/pause'){
+        pauseCalls++;res.writeHead(200);res.end();return
+      }
+      if(req.url==='/api/v2/torrents/start'){
+        startCalls++
+        if(useQb4){res.writeHead(404);res.end('Not Found');return}
+        res.writeHead(200);res.end();return
+      }
+      if(req.url==='/api/v2/torrents/resume'){
+        resumeCalls++;res.writeHead(200);res.end();return
+      }
+      if(req.url==='/api/v2/torrents/delete'){
+        deleteCalls.push(Object.fromEntries(new URLSearchParams(body)))
+        res.writeHead(200);res.end();return
+      }
+      res.writeHead(404);res.end()
+    })
+  })
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+  const port=server.address().port
+  const baseUrl='http://127.0.0.1:'+port
+  t.after(async()=>{
+    lib.configure()
+    await new Promise(resolve=>server.close(resolve))
+    fs.rmSync(tmp,{recursive:true,force:true})
+  })
+
+  // status() authenticates with unsaved credentials without modifying active config
+  const st=await lib.status({root:tmp,qb:baseUrl,qbUser:'admin',qbPass:'secret'},true)
+  assert.equal(st.qB,true)
+  assert.equal(st.root,true)
+  assert.equal(loginCalls,1)
+
+  // configure() + scan(): authenticates once, filters incomplete fFlv, detects expanded formats & subs
+  assert.equal(lib.configure({root:tmp,qb:baseUrl,qbUser:'admin',qbPass:'secret'}),true)
+  const scan1=await lib.scan(true)
+  assert.equal(scan1.online,true)
+  assert.equal(scan1.downloads.length,1)
+  assert.equal(scan1.files.length,2)
+  assert.deepEqual(scan1.files.map(f=>f.ep).sort((a,b)=>a-b),[2,3])
+  assert(scan1.files.every(f=>f.sub===true))
+  const loginsAfterFirstScan=loginCalls
+  assert.equal(loginsAfterFirstScan,2) // 1 from status(), 1 shared login for scan()
+
+  // Subsequent scan while torrent finishes: incomplete set changes -> re-walks & exposes fFlv with hash
+  torrentProgress=1
+  torrentState='uploading'
+  const scan2=await lib.scan(false)
+  assert.equal(scan2.files.length,3)
+  const ep1=scan2.files.find(f=>f.ep===1)
+  assert(ep1&&ep1.sub===true&&ep1.hash===validHash)
+  assert.equal(loginCalls,loginsAfterFirstScan) // reused SID cookie
+
+  // Clean scan(false) with active fs.watch and unchanged incomplete set reuses cache without disk readdir
+  const origReaddir=fs.promises.readdir
+  let readdirCount=0
+  fs.promises.readdir=(...args)=>{readdirCount++;return origReaddir.apply(fs.promises,args)}
+  try{
+    const scan3=await lib.scan(false)
+    assert.equal(scan3.files.length,3)
+    assert.equal(readdirCount,0)
+  }finally{
+    fs.promises.readdir=origReaddir
+  }
+
+  // torrentAction validation + qB 5.x + qB 4.x fallback + delete flags
+  await assert.rejects(()=>lib.torrentAction('bad-hash','pause'),/无效的任务编号/)
+  await assert.rejects(()=>lib.torrentAction('A'.repeat(40),'pause'),/无效的任务编号/)
+  await assert.rejects(()=>lib.torrentAction(validHash,'unknown'),/不支持的任务操作/)
+
+  await lib.torrentAction(validHash,'pause')
+  await lib.torrentAction(validHash,'resume')
+  assert.equal(stopCalls,1)
+  assert.equal(pauseCalls,0)
+  assert.equal(startCalls,1)
+  assert.equal(resumeCalls,0)
+
+  useQb4=true
+  await lib.torrentAction(validHash,'pause')
+  await lib.torrentAction(validHash,'resume')
+  assert.equal(stopCalls,2)
+  assert.equal(pauseCalls,1)
+  assert.equal(startCalls,2)
+  assert.equal(resumeCalls,1)
+
+  await lib.torrentAction(validHash,'delete')
+  await lib.torrentAction(validHash,'deleteWithFiles')
+  assert.deepEqual(deleteCalls,[
+    {hashes:validHash,deleteFiles:'false'},
+    {hashes:validHash,deleteFiles:'true'}
+  ])
+})
+
 

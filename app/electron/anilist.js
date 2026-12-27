@@ -1,11 +1,9 @@
 // AniList GraphQL 客户端（https://graphql.anilist.co）
-// 作为第二数据源给作品做交叉校验：补开播日、总话数，并给出参考评分。
+// 作为第二数据源给作品做交叉校验：补开播日、总话数、别名、题材与参考评分。
 // 注意：AniList 不索引中文标题，所以优先用 yuc.wiki 抓到的日文原名去查，命中率很高。
 const net = require('./netproxy');
 
-const HOST = 'graphql.anilist.co';
-const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36';
-const QUERY = 'query($s:String){Page(perPage:8){media(search:$s,type:ANIME){id title{romaji native english} startDate{year month day} episodes averageScore status coverImage{extraLarge large medium}}}}';
+const QUERY = 'query($s:String){Page(perPage:8){media(search:$s,type:ANIME){id title{romaji native english} synonyms startDate{year month day} episodes averageScore status genres season seasonYear coverImage{extraLarge large medium}}}}';
 
 async function post(json, timeoutMs) {
   const body = JSON.stringify(json);
@@ -27,7 +25,7 @@ function normName(s) {
     .toLowerCase();
 }
 
-// 搜索并归一化 [{id,native,romaji,english,startDate,episodes,score}]
+// 搜索并归一化 [{id,native,romaji,english,synonyms,startDate,episodes,score,status,genres,season,seasonYear,cover}]
 async function searchAnime(keyword) {
   const d = await post({ query: QUERY, variables: { s: keyword } });
   const media = (((d || {}).data || {}).Page || {}).media || [];
@@ -39,9 +37,14 @@ async function searchAnime(keyword) {
       native: (m.title || {}).native || '',
       romaji: (m.title || {}).romaji || '',
       english: (m.title || {}).english || '',
+      synonyms: Array.isArray(m.synonyms) ? m.synonyms.filter(Boolean) : [],
       startDate: y ? (String(y) + '-' + String(mo || 1).padStart(2, '0') + '-' + String(da || 1).padStart(2, '0')) : '',
       episodes: typeof m.episodes === 'number' ? m.episodes : 0,
       score: typeof m.averageScore === 'number' ? Math.round(m.averageScore) / 10 : 0,
+      status: m.status || '',
+      genres: Array.isArray(m.genres) ? m.genres.filter(Boolean) : [],
+      season: m.season || '',
+      seasonYear: typeof m.seasonYear === 'number' ? m.seasonYear : 0,
       cover: ((m.coverImage || {}).extraLarge || (m.coverImage || {}).large || (m.coverImage || {}).medium || '')
     };
   });
@@ -53,7 +56,7 @@ function pick(list, keyword) {
   if (!key) return null;
   let best = null, bestScore = 0;
   (list || []).forEach((m) => {
-    [m.native, m.romaji, m.english].forEach((n) => {
+    [m.native, m.romaji, m.english].concat(m.synonyms || []).forEach((n) => {
       const k = normName(n);
       if (!k) return;
       let s = 0;
@@ -76,6 +79,9 @@ async function lookup(keyword) {
   const list = await searchAnime(keyword);
   const hit = pick(list, keyword);
   if (!hit) return { ok: false, error: '没有匹配到条目', candidates: list.slice(0, 5).map((x) => x.native || x.romaji) };
+  const aliases = Array.from(new Set(
+    [hit.native, hit.romaji, hit.english, ...(hit.synonyms || [])].filter(Boolean)
+  ));
   return {
     ok: true,
     matched: hit.native || hit.romaji,
@@ -83,6 +89,11 @@ async function lookup(keyword) {
     episodes: hit.episodes,
     score: hit.score,
     cover: hit.cover || '',
+    aliases,
+    genres: hit.genres || [],
+    season: hit.season || '',
+    seasonYear: hit.seasonYear || 0,
+    status: hit.status || '',
     source: 'anilist',
     candidates: list.slice(0, 5).map((x) => x.native || x.romaji)
   };

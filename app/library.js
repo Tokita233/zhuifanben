@@ -32,10 +32,11 @@ function isMatchTerm(term){
 function taskTerms(t){
   const key=canonical(t.title)
   const row=aliases.find(r=>canonical(r[0])===key)||[]
+  const extra=Array.isArray(t.media?.aliases)?t.media.aliases:[]
   const season=seasonTag(t.title)||(row.some(x=>seasonTag(x)===1)&&!row.some(x=>seasonTag(x)>1)?1:0)
   const terms=new Set()
-  for(const raw of [t.title,...row,t.media?.jp]){
-    if(!raw)continue
+  for(const raw of [t.title,...row,t.media?.jp,...extra]){
+    if(!raw||typeof raw!=='string')continue
     const c=clean(raw)
     if(isMatchTerm(c))terms.add(c)
     if(season<=1&&seasonTag(raw)===1){
@@ -63,7 +64,8 @@ function matchTask(series,tasks){
   }
   return tie?null:best
 }
-function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,toast,render,editing,save,syncFeeds,airedCount,resourceSearch,watchSync,watchRatio,autoRss}) {
+function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,toast,render,editing,save,syncFeeds,airedCount,resourceSearch,watchSync,watchRatio,autoRss,getPlayerName=()=>'弹弹play'}) {
+  const playerName=()=>String((typeof getPlayerName==='function'?getPlayerName():'')||'弹弹play')
   const open = document.getElementById('localOpen')
   const badge = document.getElementById('localCount')
   function updateLocalCount(count){
@@ -167,7 +169,8 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
     let action=''
     if(ready){
       const resume=file.play?.ratio>0&&file.play.ratio<watchRatio()
-      action='<button class="btn primary" data-play="'+file.index+'" title="用弹弹play播放第 '+ep+' 话">▶ '+(resume?'继续 · '+episodes.position(file.play):'播放第 '+ep+' 话')+'</button>'
+      const pName=playerName()
+      action='<button class="btn primary" data-play="'+file.index+'" title="用'+esc(pName)+'播放第 '+ep+' 话">▶ '+(resume?'继续 · '+episodes.position(file.play):'播放第 '+ep+' 话')+'</button>'
     }else if(job){
       action='<button class="btn transfer" data-transfers="'+id+'" title="查看第 '+ep+' 话的下载任务">'+esc(job.state)+' '+job.percent+'%</button>'
     }else if(missing&&ep===1&&!g?.eps.size){
@@ -177,7 +180,7 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
     }else if(t.media.status==='watching'&&data&&!scanError&&data.online&&t.media.startDate){
       action='<span class="waiting">'+(t.media.total&&t.media.progress>=t.media.total?'已追平':paused?'停更中':'等待更新')+'</span>'
     }
-    if(g?.eps.size) action+='<button class="btn" data-pick="'+id+'">选集'+(g.order.length?' · '+g.order.length:'')+'</button>'
+    if(g?.eps.size) action+='<button class="btn" data-pick="'+id+'" title="本地选集'+(g.order.length?' · '+g.order.length+' 话':'')+'">选集</button>'
     return action
   }
   let scanError=false
@@ -230,7 +233,8 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
       const manual=bindings.get(j.series)
       const g=manual?byTask.get(manual.id):byTask.get(feedTasks.get(feed?.uid)?.id)||groups.find(x=>x.t&&canonical(x.title)===canonical(j.series))||byTask.get(matchTask(j.series,mediaTasks())?.id)
       const n=j.ep||feed?.articles.find(a=>a.hash===j.hash)?.ep||0
-      const offset=manual?.offset??offsetFor(j.series)
+      const hasTaskBinding=!!(g?.t?.id&&[...bindings.values()].some(b=>b?.id===g.t.id))
+      const offset=manual?manual.offset:(hasTaskBinding?offsetForTask(feed,g):(offsetFor(j.series)||offsetForTask(feed,g)))
       const ep=Number.isInteger(n)&&n>0?(n>offset?n-offset:n):0
       const state=/error|missing/i.test(j.state)?'异常':/paused|stopped/i.test(j.state)?'暂停':/checking/i.test(j.state)?'校验中':/stalled/i.test(j.state)?'等待连接':/queued/i.test(j.state)?'排队中':'下载中'
       const idle=j.speed===0&&['等待连接','下载中'].includes(state)&&j.percent<100
@@ -246,7 +250,7 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
     for(const feed of data.feeds||[]){
       const g=byTask.get(feedTasks.get(feed.uid)?.id)
       if(!g||feed.error)continue
-      const offset=feed.name.includes('弹珠汽水瓶')?13:0
+      const offset=offsetForTask(feed,g)
       for(const a of feed.articles){
         const ep=a.ep>offset?a.ep-offset:a.ep
         if(ep>0&&(!g.t.media.total||ep<=g.t.media.total))g.published=Math.max(g.published,ep)
@@ -262,6 +266,22 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
   }
   function offsetFor(series){
     return series==='Koori no Jouheki'?14:series==='彈珠汽水瓶裡的千歲同學'?13:0
+  }
+  function offsetForTask(feed,g){
+    const feedName=feed?.name||''
+    const feedKey=feedName?canonical(feedName):''
+    if(g?.t?.id){
+      const bound=[]
+      for(const [series,b] of bindings){
+        if(b?.id===g.t.id&&Number.isInteger(b.offset)&&b.offset>=0)bound.push({series,offset:b.offset})
+      }
+      if(bound.length){
+        const exact=feedKey&&bound.find(x=>x.series===feedName||canonical(x.series)===feedKey)
+        const positive=bound.find(x=>x.offset>0)
+        return (exact&&exact.offset>0?exact:positive||exact||bound[0]).offset
+      }
+    }
+    return offsetFor(feedName)||(feedName.includes('弹珠汽水瓶')?13:0)
   }
   function downloadLine(id){
     const all=jobs.filter(j=>j.id===id&&(byTask.get(id)?.ready||j.ep!==byTask.get(id)?.next))
@@ -295,7 +315,7 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
   function review(feed){
     const g=byTask.get(feedTasks.get(feed.uid)?.id)
     const checks={}
-    const issues=feedHealth(feed,g,jobs.filter(j=>j.id===g?.t.id),Date.now(),checks)
+    const issues=feedHealth(feed,g,jobs.filter(j=>j.id===g?.t.id),Date.now(),checks,offsetForTask(feed,g))
     const key=JSON.stringify([feed.uid,feed.name])
     const signature=JSON.stringify([issues,checks.missing])
     const tracked=data.online&&!scanError&&issues.length>0&&(feed.error||g?.t.media.status==='watching')
@@ -314,8 +334,20 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
   function report(){
     const q=search.value.trim().toLowerCase()
     const matches=name=>name.toLowerCase().includes(q)
-    const active=jobs.filter(j=>matches(j.title)||matches(j.name)).map(j=>'<article><b>'+esc(j.title)+(j.ep>0?' · 第 '+j.ep+' 话':'')+'</b><p>'+esc(j.state)+' · '+j.percent+'% · '+j.speed+' KiB/s</p><progress max="100" value="'+j.percent+'"></progress>'+
-      (j.stalled?'<p class="warning">已连续 15 分钟没有下载进度，请在 qB 中检查连接和种子状态。</p>'+findButton(j.title,j.ep,'找其他版本',true):'')+'</article>').join('')
+    const active=jobs.filter(j=>matches(j.title)||matches(j.name)).map(j=>{
+      const label=j.title+(j.ep>0?' · 第 '+j.ep+' 话':'')
+      const controls=desktop?.torrentAction&&j.hash
+        ?'<div class="dl-actions" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">'+
+          (j.state==='暂停'
+            ?'<button class="btn" data-torrent-act="resume" data-hash="'+esc(j.hash)+'">继续</button>'
+            :'<button class="btn" data-torrent-act="pause" data-hash="'+esc(j.hash)+'">暂停</button>')+
+          '<button class="btn danger" data-torrent-act="delete" data-hash="'+esc(j.hash)+'" data-name="'+esc(label)+'">移除任务</button>'+
+        '</div>'
+        :''
+      return '<article><b>'+esc(label)+'</b><p>'+esc(j.state)+' · '+j.percent+'% · '+j.speed+' KiB/s</p><progress max="100" value="'+j.percent+'"></progress>'+
+        (j.stalled?'<p class="warning">已连续 15 分钟没有下载进度，请在 qB 中检查连接和种子状态。</p>'+findButton(j.title,j.ep,'找其他版本',true):'')+
+        controls+'</article>'
+    }).join('')
     displayed=[]
     const feeds=(data.feeds||[]).filter(f=>matches(f.name)||matches(feedTasks.get(f.uid)?.title||'')).map(feed=>{
       const row=review(feed)
@@ -330,7 +362,7 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
         issues.map(text=>'<p class="'+(checked?'':'warning')+'">'+esc(text)+'</p>').join('')+buttons+'</article>'
     }).join('')
     const unlinked=mediaTasks().filter(t=>t.media.status==='watching'&&rssState(t.title)==='未关联 RSS'&&matches(t.title))
-    return '<h3>下载任务 · '+jobs.length+'</h3>'+(active||(data.online?(q?'没有匹配的任务':'没有进行中的下载'):'qB 未连接，无法确认下载状态'))+
+    return '<h3 class="rss-heading"><span>下载任务 · '+jobs.length+'</span>'+(desktop?.openQbWebUi?'<button class="btn ghost" data-open-qb>打开 qB Web UI ↗</button>':'')+'</h3>'+(active||(data.online?(q?'没有匹配的任务':'没有进行中的下载'):'qB 未连接，无法确认下载状态'))+
       (unlinked.length?'<h3>在追但未关联 RSS</h3><article>'+unlinked.map(t=>findButton(t.title,0,t.title+' · 找资源')).join('')+'</article>':'')+
       '<h3 class="rss-heading">RSS 订阅 · '+(data.feeds?.length??'未连接')+
       (displayed.some(row=>row.pending)?' <button class="btn" data-review="all">'+(q?'标记当前结果为已核对':'全部标为已核对')+'</button>':'')+'</h3>'+feeds
@@ -367,7 +399,14 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
       const showMark=g.t?.media.status==='watching'&&Number.isInteger(n)&&n>done&&(!g.t.media.total||n<=g.t.media.total)
       const mark=n>done+1?'标为看到第 '+n+' 话':'标记已看 '+n
       const resume=file.play?.ratio>0&&file.play.ratio<watchRatio()
-      const button=(ep,text)=>'<button class="btn '+(n===ep?'primary':g.t&&ep<=done?'seen':'')+'" aria-pressed="'+(n===ep)+'" data-ep="'+esc(ep)+'" data-group="'+i+'">'+esc(text)+'</button>'
+      const button=(ep,text)=>{
+        const cls=['btn']
+        if(n===ep)cls.push('primary')
+        else if(g.t&&Number.isInteger(ep)&&ep<=done)cls.push('seen')
+        if(ep===g.next&&n!==ep)cls.push('is-next')
+        if(Number.isInteger(ep)&&g.eps.get(ep).length>1)cls.push('has-multi')
+        return '<button class="'+cls.join(' ')+'" aria-pressed="'+(n===ep)+'" data-ep="'+esc(ep)+'" data-group="'+i+'">'+esc(text)+'</button>'
+      }
       return '<article data-library-group="'+i+'"><div class="line"><div><b>'+esc(g.title)+'</b><p>'+labels.join('　')+'</p></div>'+
         '<button class="btn primary" data-play="'+file.index+'">▶ '+(resume?'继续':'播放')+label+'</button>'+
         (showMark?'<button class="btn" data-seen="'+i+'" data-number="'+n+'">'+mark+'</button>':'')+'</div>'+
@@ -395,7 +434,11 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
   function show(i,id=''){
     if(data) groupFiles()
     chosen.clear();tab=i;focus=id;panel.classList.toggle('single',!!id);search.value=''
-    if(!panel.open){hint.textContent='点击文件即可播放，弹弹play 会记住播放位置。';panel.showModal()}
+    if(!panel.open){
+      const pName=playerName()
+      hint.textContent=/弹弹play|dandanplay/i.test(pName)?'点击文件即可播放，'+pName+' 会记住播放位置。':'点击文件即可用 '+pName+' 播放。'
+      panel.showModal()
+    }
     paint();main.scrollTop=0
   }
   open.classList.remove('hidden')
@@ -448,13 +491,51 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
       savePrefs();render();paint()
       hint.textContent='第 '+n+' 话默认使用此版本，首页和小组件同步生效'
     }
+    if(d.openQb!=null&&main.contains(b)){
+      if(!desktop?.openQbWebUi)return
+      b.disabled=true
+      try{
+        const res=await desktop.openQbWebUi()
+        if(res===false||res?.error)toast(res?.error||'无法打开 qB Web UI')
+      }catch(err){
+        toast(err?.message?.split('Error: ').at(-1)||'无法打开 qB Web UI')
+      }finally{b.disabled=false}
+      return
+    }
+    if(d.torrentAct&&main.contains(b)){
+      const hash=d.hash
+      let act=d.torrentAct
+      if(!hash||!desktop?.torrentAction)return
+      if(act==='delete'){
+        const name=d.name||'该下载任务'
+        const choice=await decide('移除下载任务？',name+'\n\n「仅移除任务」会保留已下载文件；「同时删除文件」将永久删除磁盘上的对应文件。','仅移除任务','同时删除文件')
+        if(choice==='ok')act='delete'
+        else if(choice==='alt')act='deleteWithFiles'
+        else return
+      }
+      b.disabled=true
+      try{
+        const res=await desktop.torrentAction(hash,act)
+        if(res&&res.error)throw Error(res.error)
+        const msg=act==='pause'?'已暂停任务':act==='resume'?'已继续任务':act==='deleteWithFiles'?'已移除任务并删除文件':'已从 qB 移除任务'
+        toast(msg)
+        if(panel.open)hint.textContent=msg
+        await refresh(true)
+      }catch(err){
+        const msg=err?.message?.split('Error: ').at(-1)||'操作失败，请检查 qB 连接'
+        toast(msg)
+        if(panel.open)hint.textContent=msg
+      }finally{b.disabled=false}
+      return
+    }
     if(d.play!=null){
+      const pName=playerName()
       try{
         const f=data.files[d.play]
         if(!data.online&&await decide('仍然播放？','qB 未连接，暂时无法核对文件是否完整。','继续播放')!=='ok')return
         await desktop.playLocal(f.file)
-        if(panel.open)hint.textContent='已发送到弹弹play · '+f.series
-      }catch{if(panel.open)hint.textContent='播放失败，请刷新并检查弹弹play路径';else toast('无法打开视频，请刷新本地库')}
+        if(panel.open)hint.textContent='已发送到'+pName+' · '+f.series
+      }catch{if(panel.open)hint.textContent='播放失败，请刷新并检查'+pName+'路径';else toast('无法打开视频，请刷新本地库')}
     }
     if(d.ep!=null){
       const g=groups[d.group],ep=d.ep.startsWith('extra:')?d.ep:Number(d.ep)
@@ -595,7 +676,7 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
     return {g,feeds,local,localAll,allJobs:jobs,libraryReady:!!data&&!scanError,offset:series=>bindings.get(series)?.offset??offsetFor(series),
       jobs:jobs.filter(j=>g?.t?j.id===g.t.id:canonical(j.title)===key)}
   }
-  return {alerts,isReady:()=>!!data&&!scanError,online:()=>!!data?.online&&!scanError,resources,buttons,downloadLine,nextState,rssState,savePrefs,refresh,
+  return {alerts,isReady:()=>!!data&&!scanError,isReadyFor:id=>!scanError&&!!byTask.get(id)?.ready,online:()=>!!data?.online&&!scanError,resources,buttons,downloadLine,nextState,rssState,savePrefs,refresh,
     update:()=>{if(data){groupFiles();resourceSearch.sync()}},
     repaint:()=>{if(panel.open)paint()}
   }

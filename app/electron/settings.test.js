@@ -66,3 +66,123 @@ test('backup roundtrip, local paths, old backups and rollback on write failure',
  assert.deepEqual(dataStore.read().settings.downloads,defaults)
  assert.deepEqual(prefStore.read(),prefs)
 })
+
+test('library-config allowLan, private LAN hosts, credentials, and public host rejection',()=>{
+  // Private LAN hosts rejected when allowLan is not enabled
+  for(const qb of ['192.168.1.10:8080','10.0.0.5:8080','172.16.0.2:8080','nas.local:8080','homelab:8080']){
+    assert.throws(()=>normalize({qb}));
+  }
+  // Private LAN hosts, .local, and single-label hostnames allowed when allowLan is true
+  for(const [qb,expected] of [
+    ['10.0.0.5:8080','http://10.0.0.5:8080'],
+    ['172.16.0.1:8080','http://172.16.0.1:8080'],
+    ['172.31.255.254:8080','http://172.31.255.254:8080'],
+    ['192.168.1.10:8080','http://192.168.1.10:8080'],
+    ['https://nas.local:8443','https://nas.local:8443'],
+    ['homelab:8080','http://homelab:8080'],
+    ['127.0.0.1:8080','http://127.0.0.1:8080']
+  ]){
+    const cfg=normalize({qb,allowLan:true,qbUser:' admin ',qbPass:'s3cr3t'});
+    assert.equal(cfg.qb,expected);
+    assert.equal(cfg.allowLan,true);
+    assert.equal(cfg.qbUser,'admin');
+    assert.equal(cfg.qbPass,'s3cr3t');
+  }
+  // Public domains, public IPs, credentials in URL, paths, query, hash, and non-http protocols still rejected
+  for(const qb of [
+    'https://example.com',
+    'http://8.8.8.8:8080',
+    'http://172.15.0.1:8080',
+    'http://172.32.0.1:8080',
+    'http://192.169.1.1:8080',
+    'http://192.168.1.1.nip.io:8080',
+    'http://user:pass@192.168.1.10:8080',
+    'http://192.168.1.10:8080/api',
+    'http://192.168.1.10:8080/?token=1',
+    'http://192.168.1.10:8080/#frag',
+    'ftp://192.168.1.10:8080'
+  ]){
+    assert.throws(()=>normalize({qb,allowLan:true}));
+  }
+});
+
+test('Store atomic writes retry transient EPERM/EBUSY and clean up temp files on failure',t=>{
+  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'zhuifan-store-atomic-'));
+  t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
+  const file=path.join(tmp,'todos.json');
+  const store=new Store(file,{backup:false});
+  store.write({tasks:[{id:'initial'}]});
+
+  const origRename=fs.renameSync;
+  t.after(()=>{ fs.renameSync=origRename; });
+
+  // Simulate 2 transient EPERM failures followed by success
+  let attempts=0;
+  fs.renameSync=(src,dest)=>{
+    attempts++;
+    if(attempts<=2){
+      const err=new Error('simulated lock');
+      err.code=attempts===1?'EPERM':'EBUSY';
+      throw err;
+    }
+    return origRename(src,dest);
+  };
+  store.write({tasks:[{id:'updated'}]});
+  assert.equal(attempts,3);
+  assert.deepEqual(store.read(),{tasks:[{id:'updated'}]});
+  assert.deepEqual(fs.readdirSync(tmp).filter(f=>f.endsWith('.tmp')),[]);
+
+  // Simulate persistent EPERM failure -> throws, cleans up temp file, keeps previous content
+  fs.renameSync=()=>{
+    const err=new Error('locked forever');
+    err.code='EPERM';
+    throw err;
+  };
+  assert.throws(()=>store.write({tasks:[{id:'lost'}]}),/locked forever/);
+  assert.deepEqual(fs.readdirSync(tmp).filter(f=>f.endsWith('.tmp')),[]);
+  assert.deepEqual(store.read(),{tasks:[{id:'updated'}]});
+});
+
+const backup=require('./backup');
+test('backup skips node_modules/.git and trims source-backups and before-upgrade to latest 5 folders',async(t)=>{
+  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'zhuifan-backup-test-'));
+  t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
+  const root=path.join(tmp,'app');
+  const dataDir=path.join(tmp,'data');
+  fs.mkdirSync(path.join(root,'node_modules','pkg'),{recursive:true});
+  fs.mkdirSync(path.join(root,'.git','objects'),{recursive:true});
+  fs.mkdirSync(dataDir,{recursive:true});
+  fs.writeFileSync(path.join(root,'package.json'),JSON.stringify({version:'1.2.3'}));
+  fs.writeFileSync(path.join(root,'index.js'),'console.log(1)');
+  fs.writeFileSync(path.join(root,'node_modules','pkg','big.js'),'skip-me');
+  fs.writeFileSync(path.join(root,'.git','objects','pack'),'skip-git');
+  fs.writeFileSync(path.join(dataDir,'todos.json'),JSON.stringify({tasks:[]}));
+
+  // Pre-seed 6 older folders in both source-backups and before-upgrade
+  const srcBackups=path.join(dataDir,'source-backups');
+  const upgBackups=path.join(dataDir,'before-upgrade');
+  const baseSec=Math.floor(Date.now()/1000)-1000;
+  for(let i=1;i<=6;i++){
+    for(const parent of [srcBackups,upgBackups]){
+      const d=path.join(parent,'old-0'+i);
+      fs.mkdirSync(d,{recursive:true});
+      const ts=baseSec+i*10;
+      fs.utimesSync(d,ts,ts);
+    }
+  }
+
+  await backup.runBackup(root,dataDir);
+
+  const keptSrc=fs.readdirSync(srcBackups).sort();
+  const keptUpg=fs.readdirSync(upgBackups).sort();
+  assert.equal(keptSrc.length,5);
+  assert.equal(keptUpg.length,5);
+  assert(!keptSrc.includes('old-01')&&!keptSrc.includes('old-02'));
+  assert(!keptUpg.includes('old-01')&&!keptUpg.includes('old-02'));
+  const latest=keptSrc.find(n=>n.startsWith('1.2.3-'));
+  assert(latest,'new versioned backup folder should exist');
+  assert(fs.existsSync(path.join(srcBackups,latest,'index.js')));
+  assert(!fs.existsSync(path.join(srcBackups,latest,'node_modules')));
+  assert(!fs.existsSync(path.join(srcBackups,latest,'.git')));
+  assert(fs.existsSync(path.join(upgBackups,latest,'todos.json')));
+});

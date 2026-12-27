@@ -3,11 +3,13 @@ $ErrorActionPreference='Stop'
 $file=Join-Path $env:LOCALAPPDATA 'ZhuifanbenLite\todos.json'
 $lines=@('[Settings]')
 if(Test-Path -LiteralPath $file){
- $data=Get-Content -LiteralPath $file -Raw -Encoding utf8|ConvertFrom-Json
+ $raw=Get-Content -LiteralPath $file -Raw -Encoding utf8
+ if([string]::IsNullOrWhiteSpace($raw)){throw 'Invalid settings'}
+ $data=$raw|ConvertFrom-Json
  if(!$data){throw 'Invalid settings'}
  foreach($key in 'root','player','qb'){
-  $v=[string]$data.settings.downloads.$key
-  if(!$v.Trim()){continue}
+  $v=([string]$data.settings.downloads.$key).Trim()
+  if(!$v){continue}
   if($v.Length -gt 1000 -or $v -match '[\x00-\x1f]'){throw 'Invalid setting'}
   $lines+="$key=$v"
  }

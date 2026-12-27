@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="512" height="512" role="img" aria-label="追番本">
+  <title>追番本 · 番</title>
+  <defs>
+    <linearGradient id="cover" x1=".16" y1="0" x2=".82" y2="1">
+      <stop stop-color="#10b899"/><stop offset=".57" stop-color="#04a58e"/><stop offset="1" stop-color="#007a76"/>
+    </linearGradient>
+    <linearGradient id="mark" x2="0" y2="1"><stop stop-color="#ffbd46"/><stop offset="1" stop-color="#ffdb77"/></linearGradient>
+  </defs>
+  <path fill="#045b59" d="M12 190L244 166V205Q244 244 204 244H62Q12 244 12 197Z"/>
+  <path fill="#c6f2df" d="M32 198H237V204Q237 233 204 233H61Q32 233 32 214Z"/>
+  <path fill="#fffef0" d="M37 194H237Q237 222 202 222H55Q37 222 37 211Z"/>
+  <path fill="url(#mark)" d="M164 205H201V249Q201 254 196 251L182.5 242 169 251Q164 254 164 249Z"/>
+  <path fill="url(#cover)" d="M12 65Q12 9 68 9H194Q244 9 244 60V166Q244 209 199 209H59Q23 209 22 226Q12 215 12 193Z"/>
+  <g fill="#fffef5">
+    <path d="M62 39C102 37 146 31 177 24C186 22 197 34 192 40C187 45 141 51 137 51V124H118V53L75 55Q62 55 59 45Q57 40 62 39Z"/>
+    <path d="M48 77H206Q214 77 214 85Q214 94 206 94H48Q40 94 40 85Q40 77 48 77Z"/>
+    <path d="M112 85H132Q109 120 58 135Q48 138 42 126Q40 121 47 119Q84 108 112 85ZM124 85H145Q170 106 209 115Q218 117 213 124Q206 137 194 132Q150 117 124 85Z"/>
+    <path d="M73 65Q69 58 81 59Q96 59 103 77H83ZM153 77L171 55Q178 49 187 55Q192 60 184 66L170 77Z"/>
+    <path fill-rule="evenodd" d="M88 119H168Q187 119 187 137V174Q187 192 168 192H88Q69 192 69 174V137Q69 119 88 119ZM88 140V149H119V134H94Q88 134 88 140ZM137 134V149H168V140Q168 134 162 134ZM88 162V171Q88 177 94 177H119V162ZM137 162V177H162Q168 177 168 171V162Z"/>
+  </g>
+</svg>

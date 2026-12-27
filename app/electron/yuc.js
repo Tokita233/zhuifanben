@@ -8,8 +8,7 @@ const fs = require('fs');
 const net = require('./netproxy');
 const path = require('path');
 
-const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36';
-const MAX_BYTES = 12 * 1024 * 1024;
+const UA = net.UA;
 
 // 2026-10-10 → '202610'
 function quarterOf(date) {
@@ -19,7 +18,7 @@ function quarterOf(date) {
 }
 
 // 抓取页面文本（自动走系统/环境代理，带重定向与超时）
-function fetchText(url, redirects) {
+function fetchText(url) {
   return net.fetchText(url, { timeoutMs: 20000 });
 }
 

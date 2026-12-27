@@ -8,7 +8,13 @@ if (-not (Test-Path -LiteralPath $dir)) {
 $file = Join-Path $dir 'todos.json'
 if (Test-Path -LiteralPath $file) {
   $raw = Get-Content -LiteralPath $file -Raw -Encoding UTF8
+  if ([string]::IsNullOrWhiteSpace($raw)) {
+    throw "Existing todos.json is empty: $file"
+  }
   $data = $raw | ConvertFrom-Json
+  if (-not $data) {
+    throw "Invalid todos.json: $file"
+  }
 } else {
   $data = [pscustomobject]@{
     tasks = @()
@@ -35,15 +41,27 @@ $dl = [pscustomobject]@{
   player = $player
   qb = $qb
 }
-$old=$data.settings.downloads
-if($old.root -cne $root -or $old.player -cne $player -or $old.qb -cne $qb){
-  if(!$old){$data.settings | Add-Member -NotePropertyName downloads -NotePropertyValue $dl -Force}
-  else{foreach($k in 'root','player','qb'){$old|Add-Member -NotePropertyName $k -NotePropertyValue $dl.$k -Force}}
-  $json=$data | ConvertTo-Json -Depth 64
-  $tmp=$file+'.'+[guid]::NewGuid().ToString('N')+'.tmp'
-  [IO.File]::WriteAllText($tmp,$json,[Text.UTF8Encoding]::new($false))
-  if([IO.File]::Exists($file)){[IO.File]::Replace($tmp,$file,$file+'.before-install.bak')}
-  else{[IO.File]::Move($tmp,$file)}
+$old = $data.settings.downloads
+$oldIsObj = ($old -is [pscustomobject])
+if (-not $oldIsObj -or $old.root -cne $root -or $old.player -cne $player -or $old.qb -cne $qb) {
+  if (-not $oldIsObj) {
+    $data.settings | Add-Member -NotePropertyName downloads -NotePropertyValue $dl -Force
+  } else {
+    foreach ($k in 'root', 'player', 'qb') {
+      $old | Add-Member -NotePropertyName $k -NotePropertyValue $dl.$k -Force
+    }
+  }
+  $json = $data | ConvertTo-Json -Depth 64
+  $tmp = $file + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
+  try {
+    [IO.File]::WriteAllText($tmp, $json, [Text.UTF8Encoding]::new($false))
+    if ([IO.File]::Exists($file)) { [IO.File]::Replace($tmp, $file, $file + '.before-install.bak') }
+    else { [IO.File]::Move($tmp, $file) }
+  } finally {
+    if ([IO.File]::Exists($tmp)) {
+      try { [IO.File]::Delete($tmp) } catch {}
+    }
+  }
 }
 # Ensure anime download directory exists
 if ($root -and -not (Test-Path -LiteralPath $root)) {
@@ -127,7 +145,11 @@ Proxy\Type=None
 "@
   }
 
-  if (-not (Test-Path -LiteralPath $qbIni)) {
+  $existing = $null
+  if (Test-Path -LiteralPath $qbIni) {
+    $existing = Get-Content -LiteralPath $qbIni -Raw -Encoding UTF8
+  }
+  if ([string]::IsNullOrWhiteSpace($existing)) {
     $nodeExe = Join-Path $env:ZFB_INSTDIR 'runtime\node.exe'
     $hashLine = ''
     if (Test-Path -LiteralPath $nodeExe) {
@@ -173,27 +195,31 @@ UseUPnP=false
 Username=admin
 $hashLine
 "@
+    if (-not $iniContent.EndsWith("`n")) { $iniContent += "`r`n" }
     [System.IO.File]::WriteAllText($qbIni, $iniContent, [System.Text.UTF8Encoding]::new($false))
   } else {
     # Upgrade path: fill missing [Network] proxy and disable default update checks without touching torrents/RSS
-    $existing = Get-Content -LiteralPath $qbIni -Raw -Encoding UTF8
+    # Note: when no active system proxy is detected, preserve any user-configured proxy in qBittorrent.ini.
+    $nl = if ($existing -match '\r\n') { "`r`n" } else { "`n" }
     $updated = $existing
     if ($sysProxy) {
-      if ($updated -notmatch '\[Network\]') {
-        $updated = $updated.TrimEnd() + "`r`n`r`n" + $proxyBlock + "`r`n"
-      } elseif ($updated -match '(?m)^Proxy\\Type=None\s*$') {
-        $updated = [regex]::Replace($updated, '(?s)\[Network\].*?(?=\r?\n\[|\z)', $proxyBlock.TrimEnd())
+      $proxyNormalized = ($proxyBlock.TrimEnd() -replace '\r?\n', $nl)
+      if ($updated -notmatch '(?m)^\[Network\][ \t]*\r?$') {
+        $updated = $updated.TrimEnd() + "${nl}${nl}" + $proxyNormalized + $nl
+      } elseif ($updated -match '(?m)^Proxy\\Type=None[ \t]*\r?$') {
+        $safeReplacement = $proxyNormalized.Replace('$', '$$')
+        $updated = [regex]::Replace($updated, '(?ms)^\[Network\][ \t]*\r?$.*?(?=\r?\n\[|\z)', $safeReplacement)
       }
     }
     if ($updated -notmatch '(?m)^Advanced\\updateCheck=') {
       if ($updated -match '(?m)^\[Preferences\][ \t]*\r?$') {
-        $nl = if ($updated -match '\r\n') { "`r`n" } else { "`n" }
         $updated = ([regex]'(?m)^\[Preferences\][ \t]*(?=\r?\n|\z)').Replace($updated, "[Preferences]${nl}Advanced\updateCheck=false", 1)
       } else {
-        $updated = $updated.TrimEnd() + "`r`n`r`n[Preferences]`r`nAdvanced\updateCheck=false`r`n"
+        $updated = $updated.TrimEnd() + "${nl}${nl}[Preferences]${nl}Advanced\updateCheck=false${nl}"
       }
     }
     if ($updated -cne $existing) {
+      if (-not $updated.EndsWith("`n")) { $updated += $nl }
       [System.IO.File]::WriteAllText($qbIni, $updated, [System.Text.UTF8Encoding]::new($false))
     }
   }

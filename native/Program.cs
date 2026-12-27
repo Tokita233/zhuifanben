@@ -6,8 +6,10 @@ using System.Text.Json;
 using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Shell;
 using System.Collections.Generic;
 using Microsoft.Win32;
@@ -23,13 +25,60 @@ class Host : Application {
     static string Root=AppContext.BaseDirectory;
     static string Assets=Path.Combine(Root,"app");
     static string Data=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ZhuifanbenLite");
+    [StructLayout(LayoutKind.Sequential)]
+    struct POINT { public int X, Y; }
+    const uint MONITOR_DEFAULTTONEAREST = 2;
+    const int MDT_EFFECTIVE_DPI = 0;
+    const long MaxLogBytes = 262144;
+    const int KeepLogBytes = 32768;
+
+    [DllImport("user32.dll")]
+    static extern IntPtr MonitorFromPoint(POINT pt, uint dwFlags);
+    [DllImport("shcore.dll")]
+    static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
+    [DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);
+
+    static readonly System.Windows.Media.SolidColorBrush DarkBgBrush = CreateFrozenBrush(0x10, 0x1a, 0x1b);
+    static readonly System.Windows.Media.SolidColorBrush LightBgBrush = CreateFrozenBrush(0xf0, 0xf8, 0xf5);
+    static System.Windows.Media.SolidColorBrush CreateFrozenBrush(byte r, byte g, byte b) {
+        var brush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(r, g, b));
+        brush.Freeze();
+        return brush;
+    }
+    static System.Windows.Media.SolidColorBrush ThemeBrush(bool dark) => dark ? DarkBgBrush : LightBgBrush;
+    static Drawing.Color ThemeWebViewColor(bool dark) => dark ? Drawing.Color.FromArgb(0x10, 0x1a, 0x1b) : Drawing.Color.FromArgb(0xf0, 0xf8, 0xf5);
+    static bool ReadSystemDarkTheme() {
+        try {
+            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+            if (key?.GetValue("AppsUseLightTheme") is int v) return v == 0;
+        } catch { }
+        return false;
+    }
+    static void ApplyWindowTheme(Window w, bool dark) {
+        if (w == null) return;
+        if (!w.AllowsTransparency) {
+            w.Background = ThemeBrush(dark);
+            if (w.Content is IWebView2 view) {
+                try { view.DefaultBackgroundColor = ThemeWebViewColor(dark); } catch { }
+            }
+        }
+        var hwnd = new WindowInteropHelper(w).Handle;
+        if (hwnd == IntPtr.Zero) return;
+        int val = dark ? 1 : 0;
+        if (DwmSetWindowAttribute(hwnd, 20, ref val, sizeof(int)) != 0)
+            DwmSetWindowAttribute(hwnd, 19, ref val, sizeof(int));
+    }
+
     readonly Forms.NotifyIcon tray=new();
     readonly Process worker=new();
     readonly Dictionary<string,Window> windows=new();
     readonly Dictionary<string,CoreWebView2> pages=new();
     readonly UTF8Encoding utf=new(false);
+    readonly object logLock=new();
     CoreWebView2Environment browser;
-    bool closing,testing;
+    bool closing,testing,isDarkTheme=ReadSystemDarkTheme();
+    string menuJson;
     readonly Queue<(int Id,string Title,string Body)> notices=new();
     int? balloon;
     readonly System.Windows.Threading.DispatcherTimer noticeTimer=new(){Interval=TimeSpan.FromSeconds(30)};
@@ -66,7 +115,37 @@ class Host : Application {
         host.SessionEnding+=(_,_)=>host.Send(new{type="exit"});
         host.Run();
     }
-    void Log(string line){File.AppendAllText(Path.Combine(Data,"host.log"),DateTime.Now+" "+line+Environment.NewLine);}
+    void Log(string line){
+        try{
+            lock(logLock){
+                Directory.CreateDirectory(Data);
+                var path=Path.Combine(Data,"host.log");
+                var entry=DateTime.Now+" "+line+Environment.NewLine;
+                var info=new FileInfo(path);
+                if(info.Exists&&info.Length>MaxLogBytes){
+                    byte[] tail;
+                    using(var fs=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite)){
+                        int take=(int)Math.Min(KeepLogBytes,fs.Length);
+                        fs.Seek(-take,SeekOrigin.End);
+                        tail=new byte[take];
+                        int read=0;
+                        while(read<take){
+                            int n=fs.Read(tail,read,take-read);
+                            if(n<=0)break;
+                            read+=n;
+                        }
+                        if(read<take)Array.Resize(ref tail,read);
+                    }
+                    int nl=Array.IndexOf(tail,(byte)'\n');
+                    string kept=nl>=0&&nl+1<tail.Length?utf.GetString(tail,nl+1,tail.Length-nl-1):"";
+                    string header=DateTime.Now+" [log rotated]"+Environment.NewLine;
+                    File.WriteAllText(path,header+kept+entry,utf);
+                    return;
+                }
+                File.AppendAllText(path,entry,utf);
+            }
+        }catch{ /* Logging must never crash the app. */ }
+    }
     void Fail(Exception ex){
         Log(ex.ToString());
         if(!testing)MessageBox.Show(ex.Message,"追番本");
@@ -76,14 +155,39 @@ class Host : Application {
         if(closing)return;
         closing=true;
         SystemEvents.DisplaySettingsChanged-=DisplaysChanged;
-        noticeTimer.Stop();tray.Visible=false;tray.Dispose();
-        if(started && !worker.HasExited)worker.StandardInput.Close();
+        noticeTimer.Stop();
+        try{tray.Visible=false;tray.Dispose();}catch{}
+        if(started){
+            try{
+                if(!worker.HasExited){
+                    try{worker.StandardInput.Close();}catch{}
+                    if(!worker.WaitForExit(1500)){
+                        try{worker.Kill(true);}catch{}
+                        try{worker.WaitForExit(1000);}catch{}
+                    }
+                }
+            }catch{}
+        }
         Shutdown(code);
+    }
+    static (double X,double Y) ScreenScale(Forms.Screen s){
+        try{
+            var b=s.Bounds;
+            var hmon=MonitorFromPoint(new POINT{X=b.Left+b.Width/2,Y=b.Top+b.Height/2},MONITOR_DEFAULTTONEAREST);
+            if(hmon!=IntPtr.Zero&&GetDpiForMonitor(hmon,MDT_EFFECTIVE_DPI,out uint dx,out uint dy)==0&&dx>0&&dy>0)
+                return (dx/96.0,dy/96.0);
+        }catch{}
+        var primary=Forms.Screen.PrimaryScreen;
+        var fallback=primary!=null&&SystemParameters.PrimaryScreenWidth>0
+            ?primary.Bounds.Width/SystemParameters.PrimaryScreenWidth
+            :1.0;
+        if(!double.IsFinite(fallback)||fallback<=0)fallback=1.0;
+        return (fallback,fallback);
     }
     object Displays()=>Forms.Screen.AllScreens.OrderByDescending(s=>s.Primary).Select(s=>{
         var r=s.WorkingArea;
-        var scale=Forms.Screen.PrimaryScreen.Bounds.Width/SystemParameters.PrimaryScreenWidth;
-        return new{workArea=new{x=r.X/scale,y=r.Y/scale,width=r.Width/scale,height=r.Height/scale}};
+        var (scaleX,scaleY)=ScreenScale(s);
+        return new{workArea=new{x=r.X/scaleX,y=r.Y/scaleY,width=r.Width/scaleX,height=r.Height/scaleY}};
     }).ToArray();
     void DisplaysChanged(object sender,EventArgs e)=>Dispatcher.InvokeAsync(()=>Send(new{type="screens",displays=Displays()}));
     void Send(object data){
@@ -120,12 +224,15 @@ class Host : Application {
     bool started;
     async Task Start(string[] args){
         var options=new CoreWebView2EnvironmentOptions();
+        var browserArgs=new List<string>();
         if(args.Contains("--no-gpu")||args.Contains("--disable-gpu")||Environment.GetEnvironmentVariable("TODO_NO_GPU")=="1")
-            options.AdditionalBrowserArguments="--disable-gpu";
+            browserArgs.Add("--disable-gpu");
         var proxy=Environment.GetEnvironmentVariable("HTTPS_PROXY");
         if(string.IsNullOrWhiteSpace(proxy))proxy=Environment.GetEnvironmentVariable("HTTP_PROXY");
         if(Uri.TryCreate(proxy,UriKind.Absolute,out var u)&&(u.Scheme=="http"||u.Scheme=="https")&&u.Host.Length>0)
-            options.AdditionalBrowserArguments+=" --proxy-server="+u.Scheme+"://"+u.Authority;
+            browserArgs.Add("--proxy-server="+u.Scheme+"://"+u.Authority);
+        if(browserArgs.Count>0)
+            options.AdditionalBrowserArguments=string.Join(" ",browserArgs);
         browser=await CoreWebView2Environment.CreateAsync(null,Path.Combine(Data,"WebView2"),options);
         var pre=File.ReadAllText(Path.Combine(Assets,"electron","preload.js"));
         bridge="(()=>{if(window!==top||location.protocol!=='file:')return;\n"+File.ReadAllText(Path.Combine(Assets,"electron","webview.js"))+"\n"+pre.Substring(pre.IndexOf('\n'))+"\n})();";
@@ -174,8 +281,20 @@ class Host : Application {
         if(b.TryGetProperty("x",out var x)){w.Left=x.GetDouble();w.Top=b.GetProperty("y").GetDouble();}
         w.Width=b.GetProperty("width").GetDouble();w.Height=b.GetProperty("height").GetDouble();
     }
+    static string FirstNonEmpty(params string[] values)=>values.FirstOrDefault(v=>!string.IsNullOrWhiteSpace(v))??"";
+    static string ResolveInitialDir(string init){
+        if(string.IsNullOrWhiteSpace(init))return null;
+        try{
+            string trimmed=init.Trim().Trim('"');
+            if(Directory.Exists(trimmed))return trimmed;
+            string parent=Path.GetDirectoryName(trimmed);
+            if(!string.IsNullOrEmpty(parent)&&Directory.Exists(parent))return parent;
+        }catch{}
+        return null;
+    }
     void Menu(JsonElement items){
-        var menu=new TrayMenu();
+        menuJson=items.GetRawText();
+        var menu=new TrayMenu(isDarkTheme);
         int i=0;
         foreach(var m in items.EnumerateArray()){
             int index=i++;
@@ -194,14 +313,70 @@ class Host : Application {
         case "create":await Create(id,m.GetProperty("bounds"));break;
         case "event":case "reply":if(pages.TryGetValue(id,out var page))page.PostWebMessageAsJson(m.GetRawText());break;
         case "bounds":if(w!=null)Bounds(w,m.GetProperty("bounds"));break;
-        case "restore":w.WindowState=WindowState.Normal;break;
-        case "maximize":w.WindowState=WindowState.Maximized;break;
-        case "show":w.Show();break;
-        case "hide":w.Hide();break;
-        case "top":w.Topmost=B(m,"on");break;
-        case "focus":if(!testing)w.Activate();break;
+        case "restore":if(w!=null)w.WindowState=WindowState.Normal;break;
+        case "maximize":if(w!=null)w.WindowState=WindowState.Maximized;break;
+        case "show":w?.Show();break;
+        case "hide":w?.Hide();break;
+        case "top":if(w!=null)w.Topmost=B(m,"on");break;
+        case "focus":if(!testing)w?.Activate();break;
         case "tip":tray.Text=S(m,"text");break;
         case "menu":Menu(m.GetProperty("menu"));break;
+        case "theme":{
+            bool dark=m.TryGetProperty("dark",out _)?B(m,"dark"):S(m,"theme")=="dark";
+            bool changed=dark!=isDarkTheme;
+            isDarkTheme=dark;
+            if(windows.TryGetValue("main",out var mainWin))ApplyWindowTheme(mainWin,isDarkTheme);
+            if(changed&&menuJson!=null){
+                using var menuDoc=JsonDocument.Parse(menuJson);
+                Menu(menuDoc.RootElement);
+            }
+            break;
+        }
+        case "pickFolder":case "pickFile":{
+            int? token=m.TryGetProperty("token",out var tok)?tok.GetInt32():null;
+            if(testing){
+                if(token is int t)Send(new{type="result",token=t,value="",error=""});
+                break;
+            }
+            bool isFolder=type=="pickFolder";
+            string title=S(m,"title");
+            string filter=S(m,"filter");
+            string init=FirstNonEmpty(S(m,"defaultPath"),S(m,"initialDir"),S(m,"initialDirectory"),S(m,"dir"),S(m,"file"),S(m,"path"));
+            _=Dispatcher.InvokeAsync(()=>{
+                string value="",error="";
+                try{
+                    windows.TryGetValue("main",out var owner);
+                    Window dialogOwner=owner!=null&&owner.IsVisible?owner:null;
+                    string dir=ResolveInitialDir(init);
+                    if(isFolder){
+                        var dlg=new OpenFolderDialog{
+                            Title=string.IsNullOrWhiteSpace(title)?"选择文件夹":title
+                        };
+                        if(dir!=null)dlg.InitialDirectory=dir;
+                        bool? ok=dialogOwner!=null?dlg.ShowDialog(dialogOwner):dlg.ShowDialog();
+                        if(ok==true)value=dlg.FolderName??"";
+                    }else{
+                        var dlg=new OpenFileDialog{
+                            Title=string.IsNullOrWhiteSpace(title)?"选择文件":title,
+                            Filter=string.IsNullOrWhiteSpace(filter)?"可执行文件 (*.exe)|*.exe|所有文件 (*.*)|*.*":filter,
+                            CheckFileExists=true
+                        };
+                        if(dir!=null)dlg.InitialDirectory=dir;
+                        if(!string.IsNullOrWhiteSpace(init)){
+                            string trimmed=init.Trim().Trim('"');
+                            if(File.Exists(trimmed))dlg.FileName=Path.GetFileName(trimmed);
+                        }
+                        bool? ok=dialogOwner!=null?dlg.ShowDialog(dialogOwner):dlg.ShowDialog();
+                        if(ok==true)value=dlg.FileName??"";
+                    }
+                }catch(Exception e){
+                    error=e.Message;
+                    Log(error);
+                }
+                if(token is int t)Send(new{type="result",token=t,value,error});
+            });
+            break;
+        }
         case "notice":
             if(!testing){notices.Enqueue((m.GetProperty("id").GetInt32(),S(m,"title"),S(m,"body")));NextNotice();}break;
         case "login":case "url":case "folder":case "reveal":{
@@ -235,10 +410,13 @@ class Host : Application {
             w.WindowStyle=WindowStyle.None;w.AllowsTransparency=true;
             w.Background=System.Windows.Media.Brushes.Transparent;
             WindowChrome.SetWindowChrome(w,new WindowChrome{CaptionHeight=0,ResizeBorderThickness=new Thickness(6),GlassFrameThickness=new Thickness(0)});
+        }else{
+            w.Background=ThemeBrush(isDarkTheme);
+            w.SourceInitialized+=(_,_)=>ApplyWindowTheme(w,isDarkTheme);
         }
         // Only the transparent widget needs WPF composition. The main view owns the entire client area.
         IWebView2 view=widget?new WebView2CompositionControl():new WebView2();
-        if(widget)view.DefaultBackgroundColor=Drawing.Color.Transparent;
+        view.DefaultBackgroundColor=widget?Drawing.Color.Transparent:ThemeWebViewColor(isDarkTheme);
         w.Content=view;
         if(testing){w.Left=-4000;w.Top=-4000;w.WindowStartupLocation=WindowStartupLocation.Manual;}
         w.Closing+=(_,e)=>{if(!closing){e.Cancel=true;Send(new{type="close",win=id});}};
@@ -396,6 +574,37 @@ class Host : Application {
         for(int i=0;i<40&&!pages.ContainsKey("widget");i++)await Task.Delay(150);
         await Task.Delay(650);
         await Shot("widget",pages["widget"]);
+        // Verify 2020+ quarter selector, Add Anime modal, and Dark Mode parity (main + RSS modal + widget + tray)
+        await Check("quarter2020","document.querySelector('#seaQuarter option')?.value==='202001'");
+        await p.ExecuteScriptAsync("document.querySelector('#btnAddAnime').click()");
+        await Task.Delay(250);
+        await Check("addModal","document.querySelector('#addModal').offsetHeight>0");
+        await Shot("add-anime",p);
+        await p.ExecuteScriptAsync("document.querySelector('[data-act=closeAddModal]').click()");
+        await Check("addModalClosed","document.querySelector('#addModal').offsetHeight===0");
+        await p.ExecuteScriptAsync("document.querySelector('[data-view=season]').click()");
+        await Task.Delay(250);
+        await Shot("season",p);
+        await p.ExecuteScriptAsync("document.querySelector('[data-view=anime]').click()");
+        await p.ExecuteScriptAsync("document.querySelector('#btnMenu').click();document.querySelector('[data-theme-choice=dark]').click();document.querySelector('[data-act=setClose]').click()");
+        await Task.Delay(450);
+        await Check("darkMode","document.documentElement.getAttribute('data-theme')==='dark'");
+        if(!isDarkTheme)throw new Exception("Native dark theme did not sync");
+        await Shot("home-dark",p);
+        await Shot("widget-dark",pages["widget"]);
+        var darkMenu=tray.ContextMenuStrip;
+        darkMenu.PerformLayout();
+        using(var dbit=new Drawing.Bitmap(darkMenu.Width,darkMenu.Height)){
+            darkMenu.DrawToBitmap(dbit,new Drawing.Rectangle(0,0,darkMenu.Width,darkMenu.Height));
+            dbit.Save(Path.Combine(result,"tray-dark.png"));
+        }
+        await p.ExecuteScriptAsync("document.querySelector('.lib-card [data-act=findRes]').click()");
+        await Task.Delay(500);
+        await p.ExecuteScriptAsync("document.querySelector('#groupFilter').value='测试组';document.querySelector('#groupFilter').dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('[data-op=rss]').click()");
+        await Task.Delay(350);
+        await Shot("rss-dark",p);
+        await p.ExecuteScriptAsync("document.querySelector('#decision').close();document.querySelector('[data-act=resClose]').click();document.querySelector('#btnMenu').click();document.querySelector('[data-theme-choice=light]').click();document.querySelector('[data-act=setClose]').click()");
+        await Task.Delay(250);
         await p.ExecuteScriptAsync("(async()=>{const d=desktop;await d.setWidgetTop(true);await d.setWidgetOpacity(0.75);const s=await d.getState();window.widgetSettings=s.alwaysOnTop&&s.opacity===0.75})()");
         await Task.Delay(400);
         await Check("widgetSettings","window.widgetSettings===true");

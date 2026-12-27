@@ -1,12 +1,18 @@
-const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, shell, screen, Notification, session } = require('./runtime');
+const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, shell, screen, Notification, session, dialog, nativeTheme } = require('./runtime');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
+const cp = require('child_process');
+const { pathToFileURL } = require('url');
 const Store = require('./store');
 const yuc = require('./yuc');
 const ag = require('./ag');
 const mikan = require('./mikan');
 const anilist = require('./anilist');
+const bangumi = require('./bangumi');
 const netproxy = require('./netproxy');
+const libraryConfig = require('./library-config');
+const magnetHash = require('../magnet');
 
 const ROOT = path.join(__dirname, '..');
 const ICON = path.join(__dirname, 'assets', 'icon.ico');
@@ -80,8 +86,25 @@ function initPaths() {
   if (!ui.notifiedLog || typeof ui.notifiedLog !== 'object') ui.notifiedLog = {};
   notifyEnabled = ui.notify;
 }
+function appendLog(tag, msg) {
+  try {
+    const dir = path.join(USER_DATA_DIR, 'logs');
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, 'app.log');
+    const line = new Date().toISOString() + ' [' + tag + '] ' + String(msg ?? '') + '\n';
+    if ((fs.statSync(file, { throwIfNoEntry: false })?.size || 0) > 131072) fs.writeFileSync(file, line);
+    else fs.appendFileSync(file, line);
+  } catch {}
+}
+
 function saveUI() {
-  try { uiStore.write(ui); } catch (e) { /* 忽略 */ }
+  try {
+    uiStore.write(ui);
+  } catch (e) {
+    const msg = String((e && e.message) || e);
+    console.error('保存界面状态失败', msg);
+    appendLog('ui', '保存界面状态失败: ' + msg);
+  }
 }
 function clampOpacity(v) {
   const n = Number(v);
@@ -495,7 +518,7 @@ function pickByKeyword(list, keyword) {
   if (!key) return null;
   let best = null, bestScore = 0;
   (list || []).forEach((m) => {
-    [m.native, m.romaji, m.english].forEach((n) => {
+    [m.native, m.romaji, m.english, ...(m.synonyms || [])].forEach((n) => {
       const k = ag.normName(n);
       if (!k || k.length < 3) return;
       let s = 0;
@@ -517,19 +540,32 @@ async function enrichTitle(keyword, jpName) {
       const list = await anilist.searchAnime(tries[i]);
       const hit = pickByKeyword(list, tries[i]);
       if (hit) {
+        const aliases = Array.from(new Set(
+          [hit.native, hit.romaji, hit.english, ...(hit.synonyms || [])].filter(Boolean)
+        ));
         return {
           ok: true, source: 'anilist', matched: hit.native || hit.romaji,
           activedAt: hit.startDate, episodes: hit.episodes, score: hit.score,
           cover: hit.cover || '',
+          aliases,
+          genres: Array.isArray(hit.genres) ? hit.genres : [],
           candidates: list.slice(0, 5).map((x) => x.native || x.romaji)
         };
       }
     } catch (e) { /* 换下一个关键词/数据源 */ }
   }
-  // 2) Anime Garden 兜底
+  // 2) Bangumi（番组计划：中文标题命中率高）
+  try {
+    const b = await bangumi.enrichTitle(keyword);
+    if (b && b.ok) return b;
+  } catch (e) { /* 换兜底源 */ }
+  // 3) Anime Garden 兜底
   try {
     const r = await ag.enrichTitle(keyword);
-    if (r.ok) r.source = 'animes.garden';
+    if (r.ok) {
+      r.source = 'animes.garden';
+      r.aliases = Array.isArray(r.aliases) ? Array.from(new Set(r.aliases.filter(Boolean))) : [];
+    }
     return r;
   } catch (e) {
     return { ok: false, error: String((e && e.message) || e) };
@@ -547,11 +583,21 @@ async function searchResourcesAll(keyword, opts) {
     .then((r) => { out.sources.push({ name: '蜜柑计划', ok: r.ok, count: r.list.length, total: r.total || 0, hasMore: !!r.hasMore, api: !!r.api, error: r.error || '' }); return r.list; })
     .catch((e) => { out.sources.push({ name: '蜜柑计划', ok: false, error: String((e && e.message) || e) }); return []; }));
   const results = await Promise.all(tasks);
-  const seen = {};
+  const seen = new Map();
+  const mergeFields = ['bangumiId', 'bangumiTitle', 'subtitleGroupId', 'subtitleGroupName', 'size', 'createdAt', 'time', 'href', 'hash'];
   results.forEach((l) => (l || []).forEach((x) => {
-    if (!x.magnet || seen[x.magnet]) return;
-    seen[x.magnet] = 1;
-    out.list.push(x);
+    if (!x || !x.magnet) return;
+    const key = magnetHash(x.magnet) || x.magnet;
+    const prev = seen.get(key);
+    if (prev) {
+      for (const f of mergeFields) {
+        if (!prev[f] && x[f]) prev[f] = x[f];
+      }
+      return;
+    }
+    const entry = { ...x };
+    seen.set(key, entry);
+    out.list.push(entry);
   }));
   out.list.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
   if (!out.list.length) {
@@ -581,19 +627,23 @@ async function checkSources() {
       const l = await anilist.searchAnime('ダンダダン');
       return l.length + ' 条候选';
     }),
+    probe('Bangumi（中文番剧检索）', async () => {
+      const l = await bangumi.searchAnime('葬送的芙莉莲', { limit: 1, timeoutMs: 10000 });
+      return l.length + ' 条候选';
+    }),
     probe('蜜柑计划 mikanime.tv', async () => {
       const r = await mikan.searchResource('测试', { pageSize: 1, timeoutMs: 12000, site: 'https://mikanime.tv' });
-      if (!r.ok) throw new Error(r.error);
+      if (!r.ok && !r.reachable) throw new Error(r.error);
       return r.list.length + ' 条结果' + (r.api ? '（API v1）' : '（HTML）');
     }),
     probe('蜜柑计划 mikanani.kas.pub', async () => {
       const r = await mikan.searchResource('测试', { pageSize: 1, timeoutMs: 12000, site: 'https://mikanani.kas.pub' });
-      if (!r.ok) throw new Error(r.error);
+      if (!r.ok && !r.reachable) throw new Error(r.error);
       return r.list.length + ' 条结果' + (r.api ? '（API v1）' : '（HTML）');
     }),
     probe('蜜柑计划 mikanani.me', async () => {
       const r = await mikan.searchResource('测试', { pageSize: 1, timeoutMs: 12000, site: 'https://mikanani.me' });
-      if (!r.ok) throw new Error(r.error);
+      if (!r.ok && !r.reachable) throw new Error(r.error);
       return r.list.length + ' 条结果' + (r.api ? '（API v1）' : '（HTML）');
     }),
     probe('kisssub.org', async () => {
@@ -602,6 +652,283 @@ async function checkSources() {
     })
   ]);
   return { proxy: netproxy.proxyRules(), list: list };
+}
+
+/* ---------------- 封面本地缓存 ---------------- */
+const COVER_EXTS = ['.jpg', '.png', '.webp', '.gif'];
+const COVER_MAX_BYTES = 5 * 1024 * 1024;
+const COVER_MAX_FILES = 300;
+const coverInFlight = new Map();
+
+function detectImageExt(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return '';
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return '.jpg';
+  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47
+    && buf[4] === 0x0d && buf[5] === 0x0a && buf[6] === 0x1a && buf[7] === 0x0a) return '.png';
+  if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x38
+    && (buf[4] === 0x37 || buf[4] === 0x39) && buf[5] === 0x61) return '.gif';
+  if (buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46
+    && buf[8] === 0x57 && buf[9] === 0x45 && buf[10] === 0x42 && buf[11] === 0x50) return '.webp';
+  return '';
+}
+
+async function findCachedCover(dir, hash) {
+  for (const ext of COVER_EXTS) {
+    const file = path.join(dir, hash + ext);
+    try {
+      const st = await fs.promises.stat(file);
+      if (st.isFile() && st.size > 0) return file;
+    } catch {}
+  }
+  return '';
+}
+
+async function trimCoverCache(dir) {
+  const names = await fs.promises.readdir(dir);
+  const files = names.filter((n) => COVER_EXTS.some((ext) => n.endsWith(ext)));
+  if (files.length <= COVER_MAX_FILES) return;
+  const stats = await Promise.all(files.map(async (name) => {
+    const full = path.join(dir, name);
+    try {
+      const st = await fs.promises.stat(full);
+      return { full, mtimeMs: st.mtimeMs };
+    } catch {
+      return null;
+    }
+  }));
+  const valid = stats.filter(Boolean).sort((a, b) => a.mtimeMs - b.mtimeMs);
+  const excess = valid.length - COVER_MAX_FILES;
+  if (excess <= 0) return;
+  await Promise.all(valid.slice(0, excess).map((item) => fs.promises.unlink(item.full).catch(() => {})));
+}
+
+function cacheCover(url) {
+  if (typeof url !== 'string') return Promise.resolve('');
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.length > 1024) return Promise.resolve('');
+  let parsed;
+  try { parsed = new URL(trimmed); } catch { return Promise.resolve(''); }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return Promise.resolve('');
+  if (coverInFlight.has(trimmed)) return coverInFlight.get(trimmed);
+  const task = (async () => {
+    try {
+      const dir = path.join(USER_DATA_DIR, 'cover-cache');
+      const hash = crypto.createHash('sha256').update(trimmed).digest('hex');
+      const existing = await findCachedCover(dir, hash);
+      if (existing) return pathToFileURL(existing).href;
+
+      let current = trimmed;
+      let res = null;
+      for (let hop = 0; hop <= 3; hop++) {
+        res = await netproxy.request(current, { timeoutMs: 12000, accept: 'image/*,*/*;q=0.8' });
+        if ([301, 302, 303, 307, 308].includes(res.status) && res.headers && res.headers.location) {
+          if (hop === 3) return '';
+          const next = new URL(res.headers.location, current);
+          if (next.protocol !== 'http:' && next.protocol !== 'https:') return '';
+          current = next.toString();
+          if (current.length > 1024) return '';
+          continue;
+        }
+        break;
+      }
+      if (!res || res.status !== 200 || !Buffer.isBuffer(res.body) || res.body.length === 0 || res.body.length > COVER_MAX_BYTES) {
+        return '';
+      }
+      const ext = detectImageExt(res.body);
+      if (!ext) return '';
+
+      await fs.promises.mkdir(dir, { recursive: true });
+      const dest = path.join(dir, hash + ext);
+      const tmp = path.join(dir, hash + '.' + process.pid + '.' + Date.now() + '.' + Math.random().toString(16).slice(2) + '.tmp');
+      try {
+        await fs.promises.writeFile(tmp, res.body);
+        await fs.promises.rename(tmp, dest);
+      } catch {
+        try { await fs.promises.unlink(tmp); } catch {}
+        try {
+          const st = await fs.promises.stat(dest);
+          if (st.isFile() && st.size > 0) return pathToFileURL(dest).href;
+        } catch {}
+        return '';
+      }
+      await trimCoverCache(dir).catch(() => {});
+      return pathToFileURL(dest).href;
+    } catch {
+      return '';
+    } finally {
+      coverInFlight.delete(trimmed);
+    }
+  })();
+  coverInFlight.set(trimmed, task);
+  return task;
+}
+
+/* ---------------- qBittorrent 自动拉起与系统代理同步 ---------------- */
+function extractSidCookie(headers) {
+  const cookies = typeof headers?.getSetCookie === 'function'
+    ? headers.getSetCookie()
+    : [headers?.get?.('set-cookie') || ''];
+  for (const c of cookies) {
+    const m = /(?:^|[,\s;])(SID=[^;\s,]+)/i.exec(String(c || ''));
+    if (m) return m[1];
+  }
+  return '';
+}
+
+async function syncQbProxy(autoLaunch = false) {
+  try {
+    let cfg;
+    try {
+      cfg = libraryConfig.normalize(dataStore?.read()?.settings?.downloads);
+    } catch {
+      cfg = libraryConfig.defaults;
+    }
+    const u = new URL(cfg.qb);
+    const isLoopback = ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(u.hostname.toLowerCase());
+    const qbUser = cfg.qbUser || '';
+    const qbPass = cfg.qbPass || '';
+
+    let sidCookie = '';
+    const qbLogin = async () => {
+      if (!qbUser) return '';
+      try {
+        const res = await fetch(u.origin + '/api/v2/auth/login', {
+          method: 'POST',
+          headers: { Referer: u.origin + '/' },
+          body: new URLSearchParams({ username: qbUser, password: qbPass }),
+          signal: AbortSignal.timeout(4000),
+          redirect: 'error'
+        });
+        const sid = extractSidCookie(res.headers);
+        const text = await res.text().catch(() => '');
+        if (!res.ok || !sid || (text && !/^ok\.?$/i.test(text.trim()))) return '';
+        sidCookie = sid;
+        return sid;
+      } catch {
+        return '';
+      }
+    };
+    const qbReq = async (route, init = {}) => {
+      const send = (cookie) => {
+        const headers = new Headers(init.headers || undefined);
+        if (cookie) headers.set('Cookie', cookie);
+        const body = typeof init.body === 'function' ? init.body() : init.body;
+        return fetch(u.origin + '/api/v2/' + route, {
+          method: init.method || 'GET',
+          headers,
+          body,
+          signal: AbortSignal.timeout(init.timeoutMs || 2500),
+          redirect: 'error'
+        });
+      };
+      let res = await send(sidCookie);
+      if (res.status === 403 && qbUser) {
+        await res.body?.cancel().catch(() => {});
+        sidCookie = '';
+        const sid = await qbLogin();
+        if (sid) res = await send(sid);
+      }
+      return res;
+    };
+    const checkAlive = async () => {
+      try {
+        const r = await qbReq('app/version', { timeoutMs: 1500 });
+        await r.body?.cancel().catch(() => {});
+        return { reachable: true, ok: r.ok, status: r.status };
+      } catch {
+        return { reachable: false, ok: false, status: 0 };
+      }
+    };
+
+    const qbExe = path.resolve(__dirname, '..', '..', 'qBittorrent', 'qbittorrent.exe');
+    const hasBundledQb = fs.existsSync(qbExe);
+    let st = await checkAlive();
+    if (!st.reachable && autoLaunch && isLoopback && hasBundledQb) {
+      const child = cp.spawn(qbExe, ['--no-splash'], {
+        cwd: path.dirname(qbExe),
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: false
+      });
+      child.unref();
+      for (let i = 0; i < 15; i++) {
+        await new Promise((res) => setTimeout(res, 600));
+        st = await checkAlive();
+        if (st.reachable) break;
+      }
+    }
+    if (!st.reachable) {
+      if (!autoLaunch || hasBundledQb) appendLog('qb', autoLaunch ? 'WebUI unreachable after start' : 'WebUI unreachable');
+      return { ok: false, message: '无法连接到 qBittorrent Web UI（' + u.origin + '）', proxy: '' };
+    }
+    if (!st.ok) {
+      appendLog('qb', 'WebUI HTTP ' + st.status);
+      if (st.status === 403) {
+        return { ok: false, message: 'qBittorrent 需要登录验证，请在设置中填写 Web UI 用户名和密码', proxy: '' };
+      }
+      return { ok: false, message: 'qBittorrent Web UI 返回异常（HTTP ' + st.status + '）', proxy: '' };
+    }
+
+    netproxy.clearProxyCache();
+    const proxy = netproxy.detectSystemProxy({ force: true, forceRefresh: true });
+    if (!proxy) {
+      const prefRes = await qbReq('app/preferences', { timeoutMs: 2500 });
+      if (!prefRes.ok) {
+        await prefRes.body?.cancel().catch(() => {});
+        appendLog('qb', 'failed to read preferences HTTP ' + prefRes.status);
+        return { ok: false, message: '读取 qBittorrent 代理设置失败（HTTP ' + prefRes.status + '）', proxy: '' };
+      }
+      const pref = await prefRes.json();
+      const curType = pref && pref.proxy_type;
+      const curIp = String((pref && pref.proxy_ip) || '').trim().toLowerCase();
+      const isLocalProxy = ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(curIp);
+      if (curType && curType !== 'None' && String(curType).toLowerCase() !== 'none' && String(curType) !== '0' && isLocalProxy) {
+        const clearRes = await qbReq('app/setPreferences', {
+          method: 'POST',
+          body: () => new URLSearchParams({ json: JSON.stringify({ proxy_type: 'None' }) }),
+          timeoutMs: 2500
+        });
+        await clearRes.body?.cancel().catch(() => {});
+        if (!clearRes.ok) {
+          appendLog('qb', 'failed to clear local proxy HTTP ' + clearRes.status);
+          return { ok: false, message: '清除 qBittorrent 本机代理失败（HTTP ' + clearRes.status + '）', proxy: '' };
+        }
+        appendLog('qb', 'cleared stale local proxy (' + curType + ' ' + curIp + ') -> None');
+        return { ok: true, message: '未检测到系统代理，已自动关闭 qB 的本机代理', proxy: '' };
+      }
+      appendLog('qb', 'no active system/env proxy found');
+      return { ok: true, message: '当前未检测到系统代理，qB 保持当前直连或自定义设置', proxy: '' };
+    }
+
+    const proxyLabel = proxy.type + ' ' + proxy.host + ':' + proxy.port;
+    const setRes = await qbReq('app/setPreferences', {
+      method: 'POST',
+      body: () => new URLSearchParams({
+        json: JSON.stringify({
+          proxy_type: proxy.type,
+          proxy_ip: proxy.host,
+          proxy_port: proxy.port,
+          proxy_rss: true,
+          proxy_misc: true,
+          proxy_bittorrent: false,
+          proxy_peer_connections: false,
+          proxy_hostname_lookup: true
+        })
+      }),
+      timeoutMs: 2500
+    });
+    await setRes.body?.cancel().catch(() => {});
+    if (!setRes.ok) {
+      appendLog('qb', 'proxy sync failed: ' + proxyLabel + ' HTTP ' + setRes.status);
+      return { ok: false, message: '同步代理到 qBittorrent 失败（HTTP ' + setRes.status + '）', proxy: proxyLabel };
+    }
+    appendLog('qb', 'proxy synced: ' + proxyLabel + ' HTTP ' + setRes.status);
+    return { ok: true, message: '已同步系统代理到 qBittorrent（仅 RSS/常规流量）：' + proxyLabel, proxy: proxyLabel };
+  } catch (e) {
+    const msg = String((e && e.message) || e);
+    appendLog('qb', 'error: ' + msg);
+    return { ok: false, message: '同步代理失败：' + msg, proxy: '' };
+  }
 }
 
 /* ---------------- IPC ---------------- */
@@ -619,7 +946,6 @@ function registerIpc() {
     if(e.sender!==mainWin?.webContents)throw Error('窗口无效')
     return dataStore.bundle(data)
   })
-  const libraryConfig = require('./library-config');
   const settingsOnDisk=()=>dataStore.read()?.settings?.downloads;
   const configureLibrary=data=>{
     try { return library.configure(data?.settings?.downloads); }
@@ -831,13 +1157,103 @@ function registerIpc() {
     try { return await searchResourcesAll(title, opts); }
     catch (err) { return { ok: false, error: String((err && err.message) || err), list: [], sources: [] }; }
   });
-  // 单源搜索（保留，便于以后扩展）
-  ipcMain.handle('mikan:search', async (e, title, opts) => {
-    try { return await mikan.searchResource(title, opts || {}); }
-    catch (err) { return { ok: false, error: String((err && err.message) || err), list: [], site: '' }; }
-  });
   // 各数据源连通性检查
   ipcMain.handle('source:check', () => checkSources());
+
+  // 主题切换（同步原生标题栏/托盘菜单/Electron 主题）
+  ipcMain.on('app:setTheme', (e, dark) => {
+    if (e.sender !== mainWin?.webContents) return;
+    const isDark = !!dark;
+    try { app.setTheme?.(isDark); } catch {}
+    try { if (nativeTheme) nativeTheme.themeSource = isDark ? 'dark' : 'light'; } catch {}
+  });
+
+  // 原生目录与文件选择器
+  ipcMain.handle('dialog:pickFolder', async (e, defaultPath) => {
+    if (e.sender !== mainWin?.webContents) throw Error('窗口无效');
+    const initPath = typeof defaultPath === 'string' && defaultPath.trim() ? defaultPath.trim() : undefined;
+    if (typeof dialog?.pickFolder === 'function') {
+      return (await dialog.pickFolder(initPath ? { defaultPath: initPath } : {})) || '';
+    }
+    if (typeof dialog?.showOpenDialog === 'function') {
+      const opts = { properties: ['openDirectory'] };
+      if (initPath) opts.defaultPath = initPath;
+      const res = await dialog.showOpenDialog(mainWin, opts);
+      return (!res?.canceled && Array.isArray(res?.filePaths) && res.filePaths[0]) ? res.filePaths[0] : '';
+    }
+    return '';
+  });
+  ipcMain.handle('dialog:pickFile', async (e, defaultPath, filter) => {
+    if (e.sender !== mainWin?.webContents) throw Error('窗口无效');
+    const initPath = typeof defaultPath === 'string' && defaultPath.trim() ? defaultPath.trim() : undefined;
+    const filterStr = typeof filter === 'string' && filter.trim() ? filter.trim() : undefined;
+    if (typeof dialog?.pickFile === 'function') {
+      const opts = {};
+      if (initPath) opts.defaultPath = initPath;
+      if (filterStr) opts.filter = filterStr;
+      return (await dialog.pickFile(opts)) || '';
+    }
+    if (typeof dialog?.showOpenDialog === 'function') {
+      let filters = [{ name: '可执行文件', extensions: ['exe'] }, { name: '所有文件', extensions: ['*'] }];
+      if (filterStr && filterStr.includes('|')) {
+        const parts = filterStr.split('|');
+        const parsed = [];
+        for (let i = 0; i + 1 < parts.length; i += 2) {
+          const name = parts[i].trim();
+          const exts = parts[i + 1].split(';').map((s) => s.trim().replace(/^\*\./, '')).filter(Boolean);
+          if (name && exts.length) parsed.push({ name, extensions: exts });
+        }
+        if (parsed.length) filters = parsed;
+      }
+      const opts = { properties: ['openFile'], filters };
+      if (initPath) opts.defaultPath = initPath;
+      const res = await dialog.showOpenDialog(mainWin, opts);
+      return (!res?.canceled && Array.isArray(res?.filePaths) && res.filePaths[0]) ? res.filePaths[0] : '';
+    }
+    return '';
+  });
+
+  // qBittorrent 任务控制、Web UI 打开与代理同步
+  ipcMain.handle('library:torrentAction', (e, hash, action) => {
+    if (e.sender !== mainWin?.webContents) throw Error('窗口无效');
+    return library.torrentAction(hash, action);
+  });
+  ipcMain.handle('library:openQb', (e) => {
+    if (e.sender !== mainWin?.webContents) throw Error('窗口无效');
+    let url;
+    try { url = libraryConfig.normalize(settingsOnDisk()).qb; }
+    catch { url = libraryConfig.defaults.qb; }
+    if (typeof url === 'string' && /^https?:\/\//i.test(url)) {
+      shell.openExternal(url);
+      return true;
+    }
+    return false;
+  });
+  ipcMain.handle('qb:syncProxy', (e) => {
+    if (e.sender !== mainWin?.webContents) throw Error('窗口无效');
+    return syncQbProxy(false);
+  });
+
+  // Bangumi / AniList 作品搜索与封面本地缓存
+  ipcMain.handle('anime:search', async (e, keyword, opts) => {
+    if (e.sender !== mainWin?.webContents) throw Error('窗口无效');
+    const q = typeof keyword === 'string' ? keyword.trim().slice(0, 120) : '';
+    if (!q) return { ok: false, list: [], error: '请输入搜索关键词' };
+    const source = opts && opts.source === 'anilist' ? 'anilist' : 'bangumi';
+    const sort = opts && typeof opts.sort === 'string' ? opts.sort : 'match';
+    try {
+      const list = source === 'anilist'
+        ? await anilist.searchAnime(q)
+        : await bangumi.searchAnime(q, { sort });
+      return { ok: true, source, list: Array.isArray(list) ? list : [] };
+    } catch (err) {
+      return { ok: false, source, list: [], error: String((err && err.message) || err) };
+    }
+  });
+  ipcMain.handle('cover:cache', (e, url) => {
+    if (e.sender !== mainWin?.webContents) throw Error('窗口无效');
+    return cacheCover(url);
+  });
 
 
   // 到点提醒
@@ -999,100 +1415,11 @@ if (!app.requestSingleInstanceLock()) {
     registerIpc();
     createMain();
     createTray();
-    try{
-      const dir=path.join(USER_DATA_DIR,'logs');
-      fs.mkdirSync(dir,{recursive:true});
-      const file=path.join(dir,'app.log');
-      const line=new Date().toISOString()+' [startup] '+app.getVersion()+' '+process.platform+'-'+process.arch+'\n';
-      if((fs.statSync(file,{throwIfNoEntry:false})?.size||0)>131072)fs.writeFileSync(file,line);
-      else fs.appendFileSync(file,line);
-    }catch{}
+    appendLog('startup', app.getVersion() + ' ' + process.platform + '-' + process.arch);
     startNotifyScheduler();
     // 若随包安装了内置便携版 qBittorrent，且本机 qB Web UI 未在运行，则在后台静默拉起，并同步系统代理给 RSS（BT 保持直连）。
     if (!SELFTEST && !(process.env.ZFB_LITE_DATA || '').includes('ZFB-test-')) {
-      (async () => {
-        const logQb = msg => {
-          try {
-            const dir = path.join(USER_DATA_DIR, 'logs');
-            fs.mkdirSync(dir, { recursive: true });
-            fs.appendFileSync(path.join(dir, 'app.log'), new Date().toISOString() + ' [qb] ' + msg + '\n');
-          } catch {}
-        };
-        try {
-          const qbExe = path.resolve(__dirname, '..', '..', 'qBittorrent', 'qbittorrent.exe');
-          if (!fs.existsSync(qbExe)) return;
-          const endpoint = (dataStore.read()?.settings?.downloads?.qb) || 'http://127.0.0.1:8080';
-          const u = new URL(endpoint.includes('://') ? endpoint : 'http://' + endpoint);
-          if (!['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname)) return;
-          const cp = require('node:child_process');
-          const alive = async () => {
-            try {
-              const r = await fetch(u.origin + '/api/v2/app/version', { signal: AbortSignal.timeout(1500) });
-              return r.ok;
-            } catch { return false; }
-          };
-          if (!(await alive())) {
-            const child = cp.spawn(qbExe, ['--no-splash'], {
-              cwd: path.dirname(qbExe),
-              detached: true,
-              stdio: 'ignore',
-              windowsHide: false
-            });
-            child.unref();
-            for (let i = 0; i < 15; i++) {
-              await new Promise(res => setTimeout(res, 600));
-              if (await alive()) break;
-            }
-          }
-          if (!(await alive())) { logQb('WebUI unreachable after start'); return; }
-          // 同步 Windows 系统代理（或环境变量代理）给内置 qB 的 RSS/常规请求（不代理 BT 流量，避免消耗梯子流量）
-          let proxy = null;
-          if (process.platform === 'win32') {
-            try {
-              const out = cp.execFileSync('reg', ['query', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'], { encoding: 'utf8', windowsHide: true, timeout: 2000 });
-              const en = /ProxyEnable\s+REG_DWORD\s+0x1/i.test(out);
-              const srvM = out.match(/ProxyServer\s+REG_SZ\s+(.+)/i);
-              if (en && srvM) {
-                let srv = srvM[1].trim();
-                let type = 'HTTP';
-                const hm = srv.match(/(?:^|;)https?=([^;]+)/i);
-                const sm = srv.match(/(?:^|;)socks=([^;]+)/i);
-                if (hm) srv = hm[1].trim();
-                else if (sm) { srv = sm[1].trim(); type = 'SOCKS5'; }
-                const sch = srv.match(/^(socks5h?|socks4|https?):\/\//i);
-                if (sch && /^socks/i.test(sch[1])) type = 'SOCKS5';
-                srv = srv.replace(/^[a-z0-9]+:\/\//i, '').replace(/\/+$/, '');
-                const pm = srv.match(/^([^:;\s]+):(\d+)$/);
-                if (pm) proxy = { type, ip: pm[1], port: Number(pm[2]) };
-              }
-            } catch (e) { logQb('reg query failed: ' + e.message); }
-          }
-          if (!proxy) {
-            for (const val of [process.env.HTTPS_PROXY, process.env.HTTP_PROXY, process.env.ALL_PROXY]) {
-              if (!val) continue;
-              const type = /^socks/i.test(val.trim()) ? 'SOCKS5' : 'HTTP';
-              const stripped = val.trim().replace(/^[a-z0-9]+:\/\//i, '').replace(/\/+$/, '');
-              const pm = stripped.match(/^([^:/\s]+):(\d+)$/);
-              if (pm) { proxy = { type, ip: pm[1], port: Number(pm[2]) }; break; }
-            }
-          }
-          if (!proxy) { logQb('no active system/env proxy found'); return; }
-          const body = new URLSearchParams({
-            json: JSON.stringify({
-              proxy_type: proxy.type,
-              proxy_ip: proxy.ip,
-              proxy_port: proxy.port,
-              proxy_rss: true,
-              proxy_misc: true,
-              proxy_bittorrent: false,
-              proxy_peer_connections: false,
-              proxy_hostname_lookup: true
-            })
-          });
-          const res = await fetch(u.origin + '/api/v2/app/setPreferences', { method: 'POST', body, signal: AbortSignal.timeout(2500) });
-          logQb('proxy synced: ' + proxy.type + ' ' + proxy.ip + ':' + proxy.port + ' HTTP ' + res.status);
-        } catch (e) { logQb('error: ' + e.message); }
-      })();
+      syncQbProxy(true);
     }
     // 上次退出时小组件是开着的，自动恢复显示
     if (ui.widget.visible) {

@@ -2,6 +2,7 @@
 const episodes=require('../episodes')
 function feedsFrom(tree) {
   const list=[]
+  if(!tree || typeof tree!=='object')return list
   function visit(folder) {
     for(const [label,feed] of Object.entries(folder)){
       if(!feed || typeof feed!=='object')continue

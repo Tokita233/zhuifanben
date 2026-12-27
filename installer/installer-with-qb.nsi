@@ -11,7 +11,7 @@ SetFont "Microsoft YaHei UI" 9
 !include "nsDialogs.nsh"
 
 !define APP_NAME "追番本"
-!define APP_VERSION "3.0.5"
+!define APP_VERSION "3.1.1"
 !define APP_EXE "追番本.exe"
 !define UNINSTALL_EXE "卸载追番本.exe"
 !define UNINSTALL_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\ZhuifanbenLite"
@@ -19,7 +19,7 @@ SetFont "Microsoft YaHei UI" 9
 !define QB_DIR "..\..\original300\qBittorrent"
 !define TOOLS_DIR "."
 !define ICON_FILE "${SRC_DIR}\app\electron\assets\icon.ico"
-!define OUT_FILE "..\..\追番本-3.0.5-win-x64-安装-含qB.exe"
+!define OUT_FILE "..\..\追番本-3.1.1-win-x64-安装-含qB.exe"
 !define WEBVIEW2_GUID "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 !define WEBVIEW2_URL "https://developer.microsoft.com/microsoft-edge/webview2/"
 
@@ -33,7 +33,7 @@ ShowInstDetails hide
 ShowUninstDetails hide
 BrandingText " "
 
-VIProductVersion "3.0.5.0"
+VIProductVersion "3.1.1.0"
 VIAddVersionKey "LegalCopyright" "风之语、有心"
 VIAddVersionKey "ProductName" "${APP_NAME}"
 VIAddVersionKey "FileDescription" "${APP_NAME} · Windows x64 安装程序（可选目录 · 初始配置 · 内置 qBittorrent）"
@@ -498,6 +498,36 @@ Function SetupPageLeave
 FunctionEnd
 
 Section "Main"
+  ${If} ${FileExists} "$INSTDIR\${APP_EXE}"
+    DetailPrint "正在关闭运行中的追番本..."
+    nsExec::ExecToLog '"$INSTDIR\${APP_EXE}" --quit'
+    Pop $0
+    StrCpy $0 0
+    wait_app_exit:
+      ClearErrors
+      FileOpen $1 "$INSTDIR\${APP_EXE}" a
+      ${IfNot} ${Errors}
+        FileClose $1
+        ${If} ${FileExists} "$INSTDIR\runtime\node.exe"
+          ClearErrors
+          FileOpen $1 "$INSTDIR\runtime\node.exe" a
+          ${IfNot} ${Errors}
+            FileClose $1
+            Goto wait_app_done
+          ${EndIf}
+        ${Else}
+          Goto wait_app_done
+        ${EndIf}
+      ${EndIf}
+      IntOp $0 $0 + 1
+      ${If} $0 <= 10
+        Sleep 300
+        Goto wait_app_exit
+      ${EndIf}
+    wait_app_done:
+    ClearErrors
+  ${EndIf}
+
   DetailPrint "正在准备安装目录..."
   SetOutPath "$INSTDIR"
   ClearErrors
@@ -523,7 +553,7 @@ Section "Main"
   System::Call 'Kernel32::SetEnvironmentVariable(t "ZFB_CFG_QB", t "$QbUrl")'
   System::Call 'Kernel32::SetEnvironmentVariable(t "ZFB_INSTALL_QB", t "$InstallQb")'
   System::Call 'Kernel32::SetEnvironmentVariable(t "ZFB_INSTDIR", t "$INSTDIR")'
-  nsExec::ExecToLog 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\save-config.ps1"'
+  nsExec::ExecToLog '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\save-config.ps1"'
   Pop $0
 
   StrCmp $0 0 +2
@@ -557,6 +587,35 @@ Section "Main"
 SectionEnd
 
 Section "Uninstall"
+  ${If} ${FileExists} "$INSTDIR\${APP_EXE}"
+    DetailPrint "正在关闭运行中的追番本..."
+    nsExec::ExecToLog '"$INSTDIR\${APP_EXE}" --quit'
+    Pop $0
+    StrCpy $0 0
+    un_wait_app_exit:
+      ClearErrors
+      FileOpen $1 "$INSTDIR\${APP_EXE}" a
+      ${IfNot} ${Errors}
+        FileClose $1
+        ${If} ${FileExists} "$INSTDIR\runtime\node.exe"
+          ClearErrors
+          FileOpen $1 "$INSTDIR\runtime\node.exe" a
+          ${IfNot} ${Errors}
+            FileClose $1
+            Goto un_wait_app_done
+          ${EndIf}
+        ${Else}
+          Goto un_wait_app_done
+        ${EndIf}
+      ${EndIf}
+      IntOp $0 $0 + 1
+      ${If} $0 <= 10
+        Sleep 300
+        Goto un_wait_app_exit
+      ${EndIf}
+    un_wait_app_done:
+    ClearErrors
+  ${EndIf}
   ReadRegStr $1 HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "ZhuifanbenLite"
   ${If} $1 == '"$INSTDIR\追番本.exe" --silent'
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "ZhuifanbenLite"

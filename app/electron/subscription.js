@@ -91,9 +91,19 @@ async function preview(hash,get,hint){
   return {...plan,existing:!!existing,choices,entries,names:Object.keys(rules)}
 }
 async function subscribe(plan,name,get,post,draft){
+  let episodeFilter=''
   if(draft){
     if(typeof name!=='string'||!name.trim()||name.length>64||name!==name.trim()||/[\\/\x00-\x1f]/.test(name)
       ||[draft.include,draft.exclude].some(v=>typeof v!=='string'||v.length>160||/[?*|\[\]]/.test(v)))throw Error('请检查规则名称和关键词。')
+    if(draft.episodeFilter!=null){
+      if(typeof draft.episodeFilter!=='string')throw Error('请检查起始集数设置。')
+      episodeFilter=draft.episodeFilter.trim()
+      if(!/^(?:\d{1,4}-(?:\d{1,4})?)?$/.test(episodeFilter))throw Error('请检查起始集数设置。')
+      if(episodeFilter){
+        const [start,end]=episodeFilter.split('-')
+        if(end&&Number(end)<Number(start))throw Error('请检查起始集数设置。')
+      }
+    }
   }
   const pref=await get('app/preferences')
   if(!pref.rss_processing_enabled||name&&!pref.rss_auto_downloading_enabled)
@@ -103,7 +113,7 @@ async function subscribe(plan,name,get,post,draft){
     const rules=await get('rss/rules')
     if(creating){
       if(Object.keys(rules).some(n=>n.toLowerCase()===name.toLowerCase()))throw Error('已有同名规则，请换个名字。')
-      return {enabled:true,mustContain:draft.include.trim(),mustNotContain:draft.exclude.trim(),useRegex:false,affectedFeeds:[]}
+      return {enabled:true,mustContain:draft.include.trim(),mustNotContain:draft.exclude.trim(),useRegex:false,episodeFilter,affectedFeeds:[]}
     }
     if(!Object.hasOwn(rules,name)||!rules[name].enabled||!Array.isArray(rules[name].affectedFeeds))throw Error('所选规则已改变，请重新打开订阅。')
     return rules[name]

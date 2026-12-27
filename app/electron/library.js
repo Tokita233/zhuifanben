@@ -4,30 +4,116 @@ const path = require('path')
 const { execFile, spawn } = require('child_process')
 const config = require('./library-config');
 let {root, player, qb: endpoint}=config.defaults
+let allowLan = false, qbUser = '', qbPass = '', qbCookie = '', qbLoginPending = null
 const key = f => path.resolve(f).toLowerCase()
-const video = /\.(mkv|mp4|avi|webm|mov|m4v|ts)$/i
+const video = /\.(mkv|mp4|avi|webm|mov|m4v|ts|flv|rmvb|wmv)$/i
+const subtitle = /\.(ass|srt|ssa|sup|vtt|sub)$/i
+const subtitleStrip = /(?:\.[a-z&_-]+)?\.(ass|srt|ssa|sup|vtt|sub)$/i
+const parse = file => episodes.parseFile(file)
 let allowed = new Set(), history = new Map(), lastRead = 0
 
-function parse(file) {
-  const name = path.parse(file).name.replace(/^(?:【[^】]+】|\[[^\]]+\])\s*/, '')
-  if(episodes.special.test(name)){
-    const series=name.replace(/[\s.\-_\[【]*(?:OVA|OAD|SP|NCOP|NCED|SPECIAL|PV|番外|特[別别]篇)(?![a-z]).*$/i,'').trim()
-    return {series:series||name,ep:0,special:true}
+let watcher = null, watcherRoot = '', fsDirty = true, cachedRawFiles = null, cachedSubs = new Set(), lastWalkTime = 0, lastIncompleteKey = ''
+function closeWatcher() {
+  if (watcher) {
+    try { watcher.close() } catch {}
+    watcher = null
+    watcherRoot = ''
   }
-  // In S02E03.021 the second number is an absolute episode, not a fraction.
-  const match = /(?:[ .-]+S(\d+)E| +\- +(?:EP)?|\[| 第| (?=\d+【))(\d{1,4}(?:\.\d+)?)(?=_\d+\]|v\d|\]|话|集|【|\s|\.|$)/i.exec(name)
-  if (!match) return {series:name, ep:0}
-  const title = name.slice(0,match.index).replace(/^\[(.*)\]$/,'$1').replace(/\./g,' ').trim()
-  return {series:title+(match[1]?' S'+match[1]:''),ep:match[1]&&/\.\d{3}$/.test(match[2])?parseInt(match[2],10):Number(match[2])}
+}
+function ensureWatcher() {
+  if (watcher && watcherRoot === root) return
+  closeWatcher()
+  try {
+    if (!fs.existsSync(root)) return
+    const w = fs.watch(root, { recursive: true }, () => { fsDirty = true })
+    w.on('error', () => {
+      fsDirty = true
+      if (watcher === w) closeWatcher()
+    })
+    if (typeof w.unref === 'function') w.unref()
+    watcher = w
+    watcherRoot = root
+  } catch {
+    watcher = null
+    watcherRoot = ''
+  }
+}
+process.once('exit', closeWatcher)
+
+function extractSid(headers) {
+  const cookies = typeof headers?.getSetCookie === 'function'
+    ? headers.getSetCookie()
+    : [headers?.get?.('set-cookie') || '']
+  for (const c of cookies) {
+    const m = /(?:^|[,\s;])(SID=[^;\s,]+)/i.exec(String(c || ''))
+    if (m) return m[1]
+  }
+  return ''
+}
+
+async function qbLogin(base, user, pass, shared) {
+  if (shared && qbLoginPending) return qbLoginPending
+  const run = (async () => {
+    try {
+      const res = await fetch(base + '/api/v2/auth/login', {
+        method: 'POST',
+        headers: { Referer: base + '/' },
+        body: new URLSearchParams({ username: user, password: pass }),
+        signal: AbortSignal.timeout(4000),
+        redirect: 'error'
+      })
+      const sid = extractSid(res.headers)
+      const text = await res.text().catch(() => '')
+      if (!res.ok || !sid || (text && !/^ok\.?$/i.test(text.trim()))) return ''
+      if (shared && base === endpoint && user === qbUser && pass === qbPass) qbCookie = sid
+      return sid
+    } catch {
+      return ''
+    }
+  })()
+  if (!shared) return run
+  const pending = run.finally(() => { if (qbLoginPending === pending) qbLoginPending = null })
+  qbLoginPending = pending
+  return pending
+}
+
+async function qbFetch(route, init = {}, auth = null) {
+  const base = auth?.base || endpoint
+  const user = auth ? (auth.user || '') : qbUser
+  const pass = auth ? (auth.pass || '') : qbPass
+  const shared = !auth || (base === endpoint && user === qbUser && pass === qbPass)
+  const timeoutMs = init.timeoutMs || 4000
+  const send = (cookie) => {
+    const headers = new Headers(init.headers || undefined)
+    if (cookie) headers.set('Cookie', cookie)
+    const body = typeof init.body === 'function' ? init.body() : init.body
+    return fetch(base + '/api/v2/' + route, {
+      method: init.method || 'GET',
+      headers,
+      body,
+      signal: AbortSignal.timeout(timeoutMs),
+      redirect: 'error'
+    })
+  }
+  const initialCookie = shared ? qbCookie : ''
+  let res = await send(initialCookie)
+  if (res.status === 403 && user) {
+    await res.body?.cancel().catch(() => {})
+    if (shared && qbCookie === initialCookie) qbCookie = ''
+    const sid = await qbLogin(base, user, pass, shared).catch(() => '')
+    if (sid) res = await send(sid)
+  }
+  return res
 }
 
 async function qb(route) {
-  const r = await fetch(endpoint+'/api/v2/'+route,{signal:AbortSignal.timeout(4000),redirect:'error'})
+  const r = await qbFetch(route)
   if (!r.ok) throw Error('qB '+r.status)
   return r.json()
 }
 
-let retryAt=0, retryDelay=2000, reading=null
+let retryAt=0, retryDelay=2000, reading=null, lastHistoryAttempt=0
+const HISTORY_COOLDOWN_MS = 4000
 const database=()=>path.join(path.dirname(player),'Cache','dandanplay.litedb')
 function readHistory(force){
   if(reading)return reading
@@ -44,8 +130,10 @@ function readHistory(force){
 }
 async function changedHistory(){
   if(!allowed.size||reading||Date.now()<retryAt)return
+  if(Date.now()-lastHistoryAttempt<HISTORY_COOLDOWN_MS)return
   const stamp=fs.statSync(database(),{throwIfNoEntry:false})?.mtimeMs
   if(!stamp||stamp===lastRead)return
+  lastHistoryAttempt=Date.now()
   if(!await readHistory(false))return
   return Array.from(allowed,file=>[file,history.get(key(file))]).filter(pair=>pair[1])
 }
@@ -56,6 +144,7 @@ async function loadHistory(force) {
   if (!force && stamp === lastRead) return true
   const source=player,folder=root
   fs.closeSync(fs.openSync(db,"r"))
+  lastHistoryAttempt=Date.now()
   const command = fs.readFileSync(path.join(__dirname,'history.ps1'),'utf8').replace(/^\uFEFF/,'')
   const {stdout} = await require('util').promisify(execFile)(
     path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe'),
@@ -96,32 +185,113 @@ async function transfers(){
   const jobs=await torrents('?filter=incomplete')
   return jobs?progress(jobs.filter(unfinished)):null
 }
+async function walkRoot(dir, incomplete) {
+  const rawFiles = [], subs = new Set()
+  const rootEntries = await fs.promises.readdir(dir, { withFileTypes: true })
+  const queue = [{ dir, entries: rootEntries }]
+  const STAT_BATCH = 16, DIR_BATCH = 8
+  while (queue.length) {
+    const current = queue.shift()
+    const videoCandidates = []
+    const subDirs = []
+    for (const e of current.entries) {
+      const file = path.join(current.dir, e.name)
+      if (e.isSymbolicLink()) continue
+      if (e.isDirectory()) {
+        if (!incomplete.has(key(file))) subDirs.push(file)
+        continue
+      }
+      if (!e.isFile()) continue
+      if (subtitle.test(file)) subs.add(key(file).replace(subtitleStrip, ''))
+      if (video.test(file)) videoCandidates.push({ file, name: e.name })
+    }
+    for (let i = 0; i < videoCandidates.length; i += STAT_BATCH) {
+      const slice = videoCandidates.slice(i, i + STAT_BATCH)
+      const results = await Promise.all(slice.map(async ({ file, name }) => {
+        try {
+          const stat = await fs.promises.stat(file)
+          if (!stat.size) return null
+          const id = key(file)
+          return {
+            id,
+            baseKey: id.replace(video, ''),
+            dirKey: key(path.dirname(file)),
+            item: { file, name, size: stat.size, ...parse(file), mtime: stat.mtimeMs }
+          }
+        } catch (err) {
+          if (err && (err.code === 'ENOENT' || err.code === 'EACCES' || err.code === 'EPERM')) return null
+          return null
+        }
+      }))
+      for (const r of results) if (r) rawFiles.push(r)
+    }
+    for (let i = 0; i < subDirs.length; i += DIR_BATCH) {
+      const slice = subDirs.slice(i, i + DIR_BATCH)
+      const dirResults = await Promise.all(slice.map(async (subDir) => {
+        try {
+          const entries = await fs.promises.readdir(subDir, { withFileTypes: true })
+          return { dir: subDir, entries }
+        } catch (err) {
+          if (err && (err.code === 'ENOENT' || err.code === 'EACCES' || err.code === 'EPERM')) return null
+          return null
+        }
+      }))
+      for (const d of dirResults) if (d) queue.push(d)
+    }
+  }
+  return { rawFiles, subs }
+}
 async function scan(force=false) {
   const [jobs,synced]=await Promise.all([torrents(),readHistory(force),readFeeds(force)])
   const pending=(jobs||[]).filter(unfinished)
   const completed=new Map((jobs||[]).filter(j=>!unfinished(j)).map(j=>[key(j.content_path),j.hash.toLowerCase()]))
-
-
-  const files = [], subs = new Set()
   const incomplete=new Set(pending.map(j=>key(j.content_path)))
-  function walk(dir) {
-    for (const e of fs.readdirSync(dir,{withFileTypes:true})) {
-      const file = path.join(dir,e.name)
-      if (e.isSymbolicLink()) continue
-      if (e.isDirectory()) { if(!incomplete.has(key(file)))walk(file); continue }
-      if (!e.isFile()) continue
-      if (/\.(ass|srt|ssa)$/i.test(file)) subs.add(key(file).replace(/(?:\.[a-z&_-]+)?\.(ass|srt|ssa)$/i,''))
-      if (!video.test(file)) continue
-      const stat = fs.statSync(file,{throwIfNoEntry:false}), id = key(file)
-      if(!stat)continue
-      if (!stat.size || incomplete.has(id)) continue
-      files.push({file,name:e.name,size:stat.size,...parse(file),mtime:stat.mtimeMs,play:history.get(id)})
+  const incompleteKey=[...incomplete].sort().join('\n')
+
+  const scanRoot=root
+  ensureWatcher()
+  const needWalk=force || fsDirty || !cachedRawFiles || !watcher || Date.now()-lastWalkTime>300000 || incompleteKey!==lastIncompleteKey
+  let rawFiles=cachedRawFiles, subs=cachedSubs
+  if (needWalk) {
+    fsDirty=false
+    try {
+      const walked=await walkRoot(scanRoot, incomplete)
+      rawFiles=walked.rawFiles
+      subs=walked.subs
+      if (scanRoot===root) {
+        cachedRawFiles=rawFiles
+        cachedSubs=subs
+        lastWalkTime=Date.now()
+        lastIncompleteKey=incompleteKey
+      }
+    } catch (err) {
+      if (scanRoot===root) {
+        fsDirty=true
+        cachedRawFiles=null
+        cachedSubs=new Set()
+      }
+      throw err
     }
   }
-  walk(root)
-  for (const f of files) f.sub = subs.has(key(f.file).replace(video,''))
+  const isIncomplete = (id) => {
+    if (!incomplete.size) return false
+    if (incomplete.has(id)) return true
+    for (const inc of incomplete) {
+      if (id.startsWith(inc + path.sep)) return true
+    }
+    return false
+  }
+  const files = []
+  for (const r of rawFiles) {
+    if (isIncomplete(r.id)) continue
+    files.push({
+      ...r.item,
+      sub: subs.has(r.baseKey),
+      play: history.get(r.id),
+      hash: completed.get(r.id) || completed.get(r.dirKey)
+    })
+  }
   allowed = new Set(files.map(f=>f.file))
-  for(const f of files)f.hash=completed.get(key(f.file))||completed.get(key(path.dirname(f.file)))
   return {files,online:!!jobs,synced,feeds,downloads:progress(pending)}
 }
 function play(file) {
@@ -138,9 +308,21 @@ function reveal(file){
 }
 function configure(value) {
   const next=config.normalize(value);
-  if(next.root===root && next.player===player && next.qb===endpoint)return false;
+  const nextLan=!!next.allowLan, nextUser=next.qbUser||'', nextPass=next.qbPass||'';
+  if(next.root===root && next.player===player && next.qb===endpoint
+      && nextLan===allowLan && nextUser===qbUser && nextPass===qbPass)return false;
+  const rootChanged=next.root!==root;
+  const authChanged=next.qb!==endpoint || nextUser!==qbUser || nextPass!==qbPass;
   ({root,player,qb:endpoint}=next);
-  allowed.clear();history.clear();reading=null;retryDelay=2000;lastRead=0;retryAt=0;feeds=null;feedTime=0;
+  allowLan=nextLan; qbUser=nextUser; qbPass=nextPass;
+  if(rootChanged){
+    closeWatcher();
+    fsDirty=true; cachedRawFiles=null; cachedSubs=new Set(); lastWalkTime=0; lastIncompleteKey='';
+  }
+  if(authChanged){
+    qbCookie=''; qbLoginPending=null;
+  }
+  allowed.clear();history.clear();reading=null;retryDelay=2000;lastRead=0;retryAt=0;lastHistoryAttempt=0;feeds=null;feedTime=0;
   return true;
 }
 async function status(value, ping=true) {
@@ -148,8 +330,9 @@ async function status(value, ping=true) {
   const is=(f,kind)=>{try{return fs.statSync(f)[kind]()}catch{return false}};
   let qB=null;
   if(ping)try{
-    const r=await fetch(next.qb+'/api/v2/app/version',{signal:AbortSignal.timeout(2500),redirect:'error'});
-    qB=r.ok&&/^v?\d+\./.test((await r.text()).trim());
+    const r=await qbFetch('app/version',{timeoutMs:2500},{base:next.qb,user:next.qbUser||'',pass:next.qbPass||''});
+    if(r.ok)qB=/^v?\d+\./.test((await r.text()).trim());
+    else{await r.body?.cancel().catch(()=>{});qB=false;}
   }catch{qB=false}
   const validPlayer=is(next.player,'isFile')
   const result={config:next,root:is(next.root,'isDirectory'),player:validPlayer,qB,history:null}
@@ -159,7 +342,39 @@ async function status(value, ping=true) {
   }
   return result
 }
-module.exports={changedHistory,scan,parse,play,transfers,reveal,configure,status}
+async function qbPost(route, fields) {
+  const r = await qbFetch(route, {
+    method: 'POST',
+    body: () => new URLSearchParams(fields),
+    timeoutMs: 8000
+  })
+  await r.body?.cancel().catch(() => {})
+  return r
+}
+async function torrentAction(hash, action) {
+  if (typeof hash !== 'string' || !/^[a-f0-9]{40}$/.test(hash)) throw Error('无效的任务编号')
+  if (action === 'pause') {
+    let r = await qbPost('torrents/stop', { hashes: hash })
+    if (r.status === 404) r = await qbPost('torrents/pause', { hashes: hash })
+    if (!r.ok) throw Error('qB 暂停任务失败（HTTP ' + r.status + '）')
+    return { ok: true }
+  }
+  if (action === 'resume') {
+    let r = await qbPost('torrents/start', { hashes: hash })
+    if (r.status === 404) r = await qbPost('torrents/resume', { hashes: hash })
+    if (!r.ok) throw Error('qB 继续任务失败（HTTP ' + r.status + '）')
+    return { ok: true }
+  }
+  if (action === 'delete' || action === 'deleteWithFiles') {
+    const deleteFiles = action === 'deleteWithFiles' ? 'true' : 'false'
+    const r = await qbPost('torrents/delete', { hashes: hash, deleteFiles })
+    if (!r.ok) throw Error('qB 删除任务失败（HTTP ' + r.status + '）')
+    if (action === 'deleteWithFiles') fsDirty = true
+    return { ok: true }
+  }
+  throw Error('不支持的任务操作')
+}
+module.exports={changedHistory,scan,parse,play,transfers,reveal,configure,status,torrentAction}
 
 const magnetHash=require('../magnet')
 const submitting=new Set()
@@ -175,24 +390,28 @@ async function add(magnet){
   if(submitting.has(hash))return {error:'正在添加到 qB，请稍等。'}
   submitting.add(hash)
   try{
-    const server=endpoint
+    const server=endpoint, user=qbUser, pass=qbPass, saveDir=root
     const check=async()=>server===endpoint&&(await qb('torrents/info?hashes='+hash)).some(j=>j.hash?.toLowerCase()===hash)
     if(await check())return {status:'qB 已有任务'}
-    if(server!==endpoint||!fs.existsSync(root))return {error:'番剧目录不可用'}
+    if(server!==endpoint||!fs.existsSync(saveDir))return {error:'番剧目录不可用'}
     // Only pass the verified hash and public tracker parameters to qB.
     const link=new URLSearchParams({xt:'urn:btih:'+hash})
     for(const tr of new URLSearchParams(magnet.slice(8)).getAll('tr')){
       if(/^(https?|udp):\/\/[^\s]+$/i.test(tr))link.append('tr',tr)
     }
 
-    const form=new FormData()
-    form.set('urls','magnet:?'+link.toString().replace('urn%3Abtih%3A','urn:btih:'))
-    form.set('savepath',root)
-    form.set('autoTMM','false')
+    const magnetUrl='magnet:?'+link.toString().replace('urn%3Abtih%3A','urn:btih:')
+    const makeForm=()=>{
+      const form=new FormData()
+      form.set('urls',magnetUrl)
+      form.set('savepath',saveDir)
+      form.set('autoTMM','false')
+      return form
+    }
     // Some qB versions report a failure before the new hash appears in the queue.
-    const response=await fetch(server+'/api/v2/torrents/add',{
-      method:'POST',body:form,signal:AbortSignal.timeout(8000),redirect:'error'
-    }).catch(()=>null)
+    const response=await qbFetch('torrents/add',{
+      method:'POST',body:makeForm,timeoutMs:8000
+    },{base:server,user,pass}).catch(()=>null)
     if(response)await response.body?.cancel().catch(()=>{})
     for(const delay of [0,250,500,1000,1500]){
       if(delay)await new Promise(resolve=>setTimeout(resolve,delay))
@@ -211,7 +430,7 @@ const subscription=require('./subscription')
 const plans=new Map()
 let writing=false
 module.exports.rss=async function(hash,confirm,hint){
-  const server=endpoint,folder=root
+  const server=endpoint,folder=root,user=qbUser,pass=qbPass
   try{
     if(!confirm){
       const plan=await subscription.preview(hash,qb,hint)
@@ -228,7 +447,8 @@ module.exports.rss=async function(hash,confirm,hint){
     try{
       const post=async(route,fields)=>{
         if(endpoint!==server||root!==folder)throw Error('下载设置已变更，请重新确认。')
-        const r=await fetch(server+'/api/v2/'+route,{method:'POST',body:new URLSearchParams(fields),redirect:'error',signal:AbortSignal.timeout(9000)})
+        const r=await qbFetch(route,{method:'POST',body:()=>new URLSearchParams(fields),timeoutMs:9000},{base:server,user,pass})
+        await r.body?.cancel().catch(()=>{})
         if(!r.ok)throw Error('qB 未接受 '+route+' 请求（HTTP '+r.status+'）。')
       }
       return {status:await subscription.subscribe(entry.plan,confirm.rule,qb,post,confirm.draft)}

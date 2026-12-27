@@ -58,5 +58,14 @@ contextBridge.exposeInMainWorld('desktop', {
   // 到点提醒
   setNotifySchedule: (list) => ipcRenderer.invoke('notify:setSchedule', list),
   setNotifyEnabled: (v) => ipcRenderer.invoke('notify:setEnabled', v),
+  // 主题、原生文件/目录选择器、qB 控制与封面缓存
+  setTheme: (dark) => ipcRenderer.send('app:setTheme', !!dark),
+  pickFolder: (defaultPath) => ipcRenderer.invoke('dialog:pickFolder', defaultPath),
+  pickFile: (defaultPath, filter) => ipcRenderer.invoke('dialog:pickFile', defaultPath, filter),
+  torrentAction: (hash, action) => ipcRenderer.invoke('library:torrentAction', hash, action),
+  syncQbProxy: () => ipcRenderer.invoke('qb:syncProxy'),
+  searchAnime: (keyword, opts) => ipcRenderer.invoke('anime:search', keyword, opts),
+  cacheCover: (url) => ipcRenderer.invoke('cover:cache', url),
+  openQbWebUi: () => ipcRenderer.invoke('library:openQb'),
   platform: process.platform
 });

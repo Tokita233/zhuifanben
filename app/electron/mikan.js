@@ -1,9 +1,54 @@
 // 蜜柑计划（Mikan Project）资源解析
 // 优先调用 2026-12 公开的 Public API v1（结构化 JSON：含文件大小、UTC 发布时间、bangumiId、subtitleGroupId 与分页），
-// 若当前镜像不支持或接口异常，自动回退到 /Home/Search HTML 解析。
+// 若当前镜像不支持或接口异常，自动回退到 /Home/Search HTML 解析；
+// 遇到网络/超时/代理/TLS 错误则立即切换下一个镜像，避免在死镜像上浪费双倍超时。
 const net = require('./netproxy');
 
 const SITES = ['https://mikanani.kas.pub', 'https://mikanani.me', 'https://mikanime.tv'];
+let lastGoodSite = '';
+
+const NETWORK_ERR_CODES = new Set([
+  'ENOTFOUND', 'ECONNREFUSED', 'ECONNRESET', 'EHOSTUNREACH',
+  'ENETUNREACH', 'ETIMEDOUT', 'EAI_AGAIN', 'EPIPE', 'ECONNABORTED',
+  'ERR_TLS_CERT_ALTNAME_INVALID', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'DEPTH_ZERO_SELF_SIGNED_CERT', 'SELF_SIGNED_CERT_IN_CHAIN',
+  'CERT_HAS_EXPIRED', 'CERT_NOT_YET_VALID'
+]);
+
+const NETWORK_ERR_RE = /\b(ENOTFOUND|ECONNREFUSED|ECONNRESET|EHOSTUNREACH|ENETUNREACH|ETIMEDOUT|EAI_AGAIN|EPIPE|ECONNABORTED|socket hang up|timed?\s*out|TLS|SSL|certificate|CERT_[A-Z_]+|UNABLE_TO_VERIFY)\b|代理|超时|连接意外中断/i;
+
+function isNetworkError(err) {
+  if (!err) return false;
+  const code = typeof err === 'object' && err.code ? String(err.code) : '';
+  if (code && NETWORK_ERR_CODES.has(code)) return true;
+  const msg = typeof err === 'string' ? err : String((err && err.message) || err);
+  return NETWORK_ERR_RE.test(msg);
+}
+
+// 仅当站点本身可达但缺少 API v1（如 HTTP 404/405/501 或非 JSON/格式不符）时才在同一站点回退 HTML
+function shouldFallbackHtml(err) {
+  if (isNetworkError(err)) return false;
+  const msg = String((err && err.message) || err || '').trim();
+  const m = /^HTTP\s+(\d+)$/i.exec(msg);
+  if (m) {
+    const status = Number(m[1]);
+    return status === 404 || status === 405 || status === 501;
+  }
+  return err instanceof SyntaxError || /JSON|API 返回格式无效/i.test(msg);
+}
+
+function orderedSites(opts) {
+  const o = opts || {};
+  if (o.site) return [o.site];
+  const baseList = Array.isArray(o.sites) && o.sites.length ? o.sites : SITES;
+  if (lastGoodSite && baseList.includes(lastGoodSite)) {
+    return [lastGoodSite, ...baseList.filter((s) => s !== lastGoodSite)];
+  }
+  return baseList.slice();
+}
+
+function getLastGoodSite() { return lastGoodSite; }
+function resetLastGoodSite() { lastGoodSite = ''; }
 
 // 抓页面/接口（自动走系统/环境代理）
 function getText(url, timeoutMs) {
@@ -102,7 +147,7 @@ function parseSearchApi(data, base) {
 }
 
 async function getJson(url, timeoutMs) {
-  return JSON.parse(await getText(url, timeoutMs));
+  return net.fetchJson(url, { timeoutMs: timeoutMs || 15000 });
 }
 
 async function searchApi(base, keyword, opts) {
@@ -119,11 +164,13 @@ async function searchApi(base, keyword, opts) {
 async function bangumiDetail(id, opts) {
   if (!Number.isInteger(id) || id <= 0) throw new Error('无效的番组 ID');
   const o = opts || {};
-  const sites = o.site ? [o.site] : SITES;
+  const sites = orderedSites(o);
   let lastErr = '';
   for (const base of sites) {
     try {
-      return await getJson(base + '/api/v1/bangumi/' + id, o.timeoutMs || 8000);
+      const data = await getJson(base + '/api/v1/bangumi/' + id, o.timeoutMs || 8000);
+      lastGoodSite = base;
+      return data;
     } catch (e) { lastErr = String((e && e.message) || e); }
   }
   throw new Error(lastErr || '无法读取蜜柑番组详情');
@@ -138,33 +185,37 @@ async function bangumiEpisodes(id, opts) {
   if (Number.isInteger(o.subtitleGroupId) && o.subtitleGroupId > 0) {
     qs.set('subtitleGroupId', String(o.subtitleGroupId));
   }
-  const sites = o.site ? [o.site] : SITES;
+  const sites = orderedSites(o);
   let lastErr = '';
   for (const base of sites) {
     try {
       const data = await getJson(base + '/api/v1/bangumi/' + id + '/episodes?' + qs.toString(), o.timeoutMs || 8000);
-      return { site: base, ...parseSearchApi(data, base) };
+      const parsed = parseSearchApi(data, base);
+      lastGoodSite = base;
+      return { site: base, ...parsed };
     } catch (e) { lastErr = String((e && e.message) || e); }
   }
   throw new Error(lastErr || '无法读取蜜柑番组资源');
 }
 
-// 搜索资源：优先走 Public API v1，失败再回退旧版 HTML 搜索页。
+// 搜索资源：优先走 Public API v1；仅在站点可达但无 API v1 时回退旧版 HTML 搜索页。
 async function searchResource(keyword, opts) {
   const o = opts || {};
-  const sites = o.site ? [o.site] : SITES;
+  const sites = orderedSites(o);
   let lastErr = '';
   for (let i = 0; i < sites.length; i++) {
     const base = sites[i];
     if (o.api !== false) {
       try {
         const res = await searchApi(base, keyword, o);
+        lastGoodSite = base;
         if (res.list.length) {
-          return { ok: true, site: base, api: true, list: res.list, page: res.page, total: res.total, hasMore: res.hasMore, error: '' };
+          return { ok: true, reachable: true, site: base, api: true, list: res.list, page: res.page, total: res.total, hasMore: res.hasMore, error: '' };
         }
-        return { ok: false, site: base, api: true, list: [], page: res.page, total: 0, hasMore: false, error: '没有搜到结果' };
+        return { ok: false, reachable: true, site: base, api: true, list: [], page: res.page, total: 0, hasMore: false, error: '没有搜到结果' };
       } catch (e) {
         lastErr = String((e && e.message) || e);
+        if (!shouldFallbackHtml(e)) continue;
       }
     }
     if (Number(o.page) > 1) continue;
@@ -173,8 +224,9 @@ async function searchResource(keyword, opts) {
       const html = await getText(url, o.timeoutMs || 15000);
       const list = parseSearchPage(html, base);
       if (list.length) {
+        lastGoodSite = base;
         const sliced = o.pageSize ? list.slice(0, o.pageSize) : list;
-        return { ok: true, site: base, api: false, list: sliced, page: 1, total: list.length, hasMore: false, error: '' };
+        return { ok: true, reachable: true, site: base, api: false, list: sliced, page: 1, total: list.length, hasMore: false, error: '' };
       }
       lastErr = '没有搜到结果';
     } catch (e) {
@@ -192,7 +244,7 @@ async function check() {
     const t0 = Date.now();
     try {
       const r = await searchResource('test', { site: base, pageSize: 1, timeoutMs: 8000 });
-      if (!r.ok && r.error !== '没有搜到结果') throw new Error(r.error);
+      if (!r.ok && !r.reachable && r.error !== '没有搜到结果') throw new Error(r.error);
       out.push({ name: base, ok: true, ms: Date.now() - t0, api: !!r.api });
     } catch (e) {
       out.push({ name: base, ok: false, ms: Date.now() - t0, error: String((e && e.message) || e) });
@@ -204,5 +256,5 @@ async function check() {
 module.exports = {
   searchResource, check, parseSearchPage, parseSearchApi,
   parseSizeBytes, parseUtcTime, bangumiDetail, bangumiEpisodes,
-  decodeEntities, SITES
+  decodeEntities, isNetworkError, getLastGoodSite, resetLastGoodSite, SITES
 };

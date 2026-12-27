@@ -86,9 +86,23 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
     const count=s.g?.order.length||0
     const summary=[t?'已看 '+s.done+' 话':'',s.aired?'更新至 '+s.aired+' 话':'',count?'本地 '+count+' 话':'',s.feeds?.length?'已订阅 RSS':'']
     $('resSummary').textContent=summary.filter(Boolean).join('  ·  ')
-    const options=new Set([...(s.feeds||[]).map(f=>f.name),...s.series])
-    options.delete(q)
-    $('resAliases').innerHTML=[...options].slice(0,5).map(n=>'<button class="btn" data-alias="'+esc(n)+'">'+esc(n)+'</button>').join('')
+    const rawOptions=[
+      ...(s.feeds||[]).map(f=>f.name),
+      ...(s.series||[]),
+      t?.media?.jp,
+      ...(Array.isArray(t?.media?.aliases)?t.media.aliases:[]),
+      t?.title
+    ]
+    const options=[],seenOpt=new Set([q.trim().toLowerCase()])
+    for(const item of rawOptions){
+      if(typeof item!=='string')continue
+      const trimmed=item.trim(),low=trimmed.toLowerCase()
+      if(!trimmed||seenOpt.has(low))continue
+      seenOpt.add(low)
+      options.push(trimmed)
+      if(options.length>=6)break
+    }
+    $('resAliases').innerHTML=options.map(n=>'<button class="btn" data-alias="'+esc(n)+'">'+esc(n)+'</button>').join('')
     for(const feed of s.feeds||[]){
       const entries=feed.articles.filter(a=>a.title&&a.hash)
       for(const a of entries)if(a.group&&s.local.has(a.hash))s.preferred.add(a.group)
@@ -117,35 +131,58 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
     }
     render()
   }
-  async function load(s,source,page=1){
+  const PAGE_SIZE=100, AUTO_PAGES=3
+  async function load(s,source,page=1,auto=true){
     const name=source==='ag'?'Anime Garden':'蜜柑'
-    s.sources[name]='搜索中'
+    const loadKey=source==='ag'?'loadingAg':'loadingMikan'
+    s[loadKey]=true
+    if(page===1)s.sources[name]='搜索中'
+    else s.sources[name]=String([...s.rows.values()].filter(r=>r.sources.has(name)).length)+'（补全中…）'
     if(page>1)render()
+    let more=false
     try{
-      const result=await desktop.searchResources(s.query,{source,page,pageSize:60})
+      const result=await desktop.searchResources(s.query,{source,page,pageSize:PAGE_SIZE})
       if(s!==state)return
       const info=result.sources?.[0]
       if(!info?.ok&&info?.error!=='没有搜到结果')throw Error()
       merge(s,result.list,name)
       const count=[...s.rows.values()].filter(r=>r.sources.has(name)).length
-      s.sources[name]=String(count)
       if(source==='ag'){
-        s.moreAg=info.count>=60&&count!==(s.lastCountAg||0)
+        more=info.count>=PAGE_SIZE&&count!==(s.lastCountAg||0)
+        s.moreAg=more
         s.lastCountAg=count
         s.pageAg=page
       }else{
-        s.moreMikan=!!info.hasMore
+        more=!!info.hasMore
+        s.moreMikan=more
         s.pageMikan=page
       }
       s.more=!!(s.moreAg||s.moreMikan)
-    }catch{s.sources[name]='不可用'}
-    if(s===state)render()
+      s.sources[name]=String(count)
+    }catch{
+      if(page===1)s.sources[name]='不可用'
+      else{
+        const count=[...s.rows.values()].filter(r=>r.sources.has(name)).length
+        s.sources[name]=String(count)
+        if(source==='ag')s.moreAg=false
+        else s.moreMikan=false
+        s.more=!!(s.moreAg||s.moreMikan)
+      }
+    }finally{
+      s[loadKey]=false
+    }
+    if(s!==state)return
+    if(auto&&more&&page<AUTO_PAGES){
+      render()
+      return load(s,source,page+1,true)
+    }
+    render()
   }
   $('resMore').onclick=()=>{
     const s=state
     if(!s)return
-    if(s.moreAg)load(s,'ag',s.pageAg+1)
-    if(s.moreMikan)load(s,'mikan',s.pageMikan+1)
+    if(s.moreAg&&!s.loadingAg)load(s,'ag',s.pageAg+1,false)
+    if(s.moreMikan&&!s.loadingMikan)load(s,'mikan',s.pageMikan+1,false)
   }
   async function checkQueue(s){
     const request=s.queueRequest=Symbol()
@@ -177,7 +214,7 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
     s.completedEpisodes=new Set(all.filter(r=>s.localAll?.has(r.hash)||s.queue.get(r.hash)==='qB 已完成').map(r=>r.ep))
     const rss=$('resRSS')
     const candidates=all.filter(r=>r.sources.has('蜜柑')&&r.raw&&(!s.filters.group||r.group===s.filters.group))
-    s.rssTarget=s.filters.group?candidates[0]:null
+    s.rssTarget=s.filters.group?(candidates.find(c=>c.bangumiId&&c.subtitleGroupId)||candidates[0]||null):null
     rss.hidden=!desktop?.subscribeRSS||!all.some(r=>r.sources.has('蜜柑'))
     rss.disabled=rssBusy||s.connection!=='qB 已连接'
     const rssLabel=rss.querySelector('span')
@@ -185,7 +222,7 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
     else rss.textContent=rssBusy?'处理中…':'整部订阅 RSS'
     rss.title=s.connection!=='qB 已连接'?'连接 qBittorrent 后可订阅整部 RSS':'订阅整部 RSS，以后更新自动下载'
     $('resMore').hidden=!s.more
-    $('resMore').disabled=s.sources['Anime Garden']==='搜索中'||s.sources['蜜柑']==='搜索中'
+    $('resMore').disabled=!!(s.loadingAg||s.loadingMikan)
     $('resFilters').hidden=!all.length
     box.hidden=!all.length
     $('resCount').textContent=''
@@ -232,11 +269,13 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
       last=r.ep
       const meta=[latest&&r.ep?'第 '+r.ep+' 话':'',s.preferred.has(r.group)?'常用组':'',r.lang,r.quality,fmtSize(r.size),r.time?new Date(r.time).toLocaleString('zh-CN',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',year:'numeric',hour12:false}):'',[...r.sources].join(' / ')].filter(Boolean)
       const blocked=pending.has(r.hash)||s.connection!=='qB 已连接'||!s.libraryReady
+      const canRssRow=desktop?.subscribeRSS&&r.sources.has('蜜柑')&&r.raw
       const menu='releaseMenu'+index++
       return heading+'<article class="res-row'+(exact?(exact.includes('未关联')?' unlinked':' present'):'')+'" data-hash="'+r.hash+'"><div><div class="t">'+esc(r.title)+'</div><div class="m">'+(label?'<b>'+esc(label)+'</b>':'')+esc(meta.join(' · '))+'</div></div><div class="a">'+
         (exact?'':'<button class="btn primary" data-op="add" '+(blocked?'disabled':'')+'>'+(pending.has(r.hash)?'正在添加…':other?'下载其他版本':'用 qB 下载')+'</button>')+
         '<button class="btn ghost" aria-label="更多资源操作" style="anchor-name:--'+menu+'" popovertarget="'+menu+'">•••</button>'+
         '<div class="menu" popover id="'+menu+'" style="position-anchor:--'+menu+'">'+
+        (canRssRow?'<button data-op="rssRow"'+(rssBusy||s.connection!=='qB 已连接'?' disabled':'')+'>订阅此字幕组 RSS</button>':'')+
         (r.href?'<button data-op="link">详情</button>':'')+'<button data-op="copy">复制磁链</button></div></div></article>'
     }).join('')||'<div class="empty">当前筛选下没有匹配的资源。可清除筛选或加载更早的资源。</div>'
     if(s.lastHTML!==html){
@@ -258,20 +297,64 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
     }
     if(mode){state.modeChosen=true;state.mode=mode;box.scrollTop=0;render();return}
     if(!op)return
-    const s=state,r=op==='rss'?s.rssTarget:s.rows.get(el.closest('article').dataset.hash)
+    const s=state
     el.closest('[popover]')?.hidePopover()
-    if(op==='rss'){
+    let r=op==='rss'?s.rssTarget:s.rows.get(el.closest('article')?.dataset.hash)
+    if(op==='rss'||op==='rssRow'){
       if(rssBusy)return
+      if(s.connection!=='qB 已连接'){toast('连接 qBittorrent 后可订阅整部 RSS');return}
+      if(op==='rss'&&!s.filters.group){
+        const mikanRows=[...s.rows.values()].filter(x=>x.sources.has('蜜柑')&&x.raw)
+        const byGroup=new Map()
+        for(const item of mikanRows){
+          const prev=byGroup.get(item.group)
+          if(!prev||(!prev.bangumiId&&item.bangumiId))byGroup.set(item.group,item)
+        }
+        const groupEntries=[...byGroup.entries()].sort((a,b)=>Number(s.preferred.has(b[0]))-Number(s.preferred.has(a[0])))
+        if(!groupEntries.length){
+          toast('当前结果中没有可用的蜜柑单集，无法订阅 RSS。')
+          return
+        }
+        if(groupEntries.length===1){
+          r=groupEntries[0][1]
+        }else{
+          if($('decision').open)return
+          const pickWrap=document.createElement('div')
+          pickWrap.className='rss-group-picker'
+          pickWrap.style.cssText='margin:8px 0 14px'
+          const pickSel=document.createElement('select')
+          pickSel.className='inp'
+          pickSel.style.cssText='width:100%'
+          pickSel.setAttribute('aria-label','选择要订阅的字幕组')
+          for(const [grp] of groupEntries){
+            const cnt=mikanRows.filter(x=>x.group===grp).length
+            pickSel.add(new Option(grp+(s.preferred.has(grp)?'（常用组）':'')+' · '+cnt+' 条',grp))
+          }
+          pickWrap.append(pickSel)
+          $('decisionBody').after(pickWrap)
+          let picked=''
+          try{
+            const ans=await decide('选择字幕组','','下一步')
+            if(ans==='ok')picked=pickSel.value
+          }finally{pickWrap.remove()}
+          if(!picked||state!==s)return
+          s.filters.group=picked
+          box.scrollTop=0
+          render()
+          r=s.rssTarget||byGroup.get(picked)
+        }
+      }
       if(!r){
         toast(s.filters.group?'该组没有可用的蜜柑单集，请换一个字幕组。':'请先在上方选择字幕组')
         $('groupFilter').focus()
         return
       }
+      const origGroup=s.filters.group
       rssBusy=true
       render()
       try{
         const plan=await desktop.subscribeRSS(r.hash,false,r.bangumiId&&r.subtitleGroupId?{bangumiId:r.bangumiId,subtitleGroupId:r.subtitleGroupId}:null)
-        if(state!==s||s.rssTarget?.hash!==r.hash)return
+        if(state!==s||!s.rows.has(r.hash)||(op==='rss'&&s.filters.group!==origGroup))return
         if(plan.error)return toast(plan.error)
         if($('decision').open)return
         const field=document.createElement('section')
@@ -280,10 +363,12 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
         const groupName=plan.group||r.group||''
         const existingNames=new Set((plan.names||[]).map(n=>n.toLowerCase()))
         const shortTitle=(plan.title||'').replace(/[\\/:*?"<>|]/g,'').trim().slice(0,18)||'追番'
-        const versionMap=new Map()
+        const versionMap=new Map(), versionEntries=new Map()
         for(const a of entries){
           const v=episodes.rssVersion(a.title)
           versionMap.set(v,(versionMap.get(v)||0)+1)
+          if(!versionEntries.has(v))versionEntries.set(v,[])
+          versionEntries.get(v).push(a)
         }
         const versionList=[...versionMap.entries()]
         const makeRuleName=ver=>{
@@ -297,6 +382,11 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
           return base
         }
         const versionKeywords=ver=>{
+          const rows=versionEntries.get(ver)||[]
+          if(rows.length&&typeof episodes.rssKeywords==='function'){
+            const kw=episodes.rssKeywords(rows.map(a=>a.title))
+            if(kw)return kw
+          }
           return ver.split('·').map(x=>x.trim()).filter(x=>x&&x!=='字幕未标明'&&x!=='分辨率未标明'&&x!=='无字幕').join(' ')
         }
         const pickDefaultVersion=()=>{
@@ -396,6 +486,20 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
         }
         adv.append(advSum,inputs)
         autoBox.append(adv)
+
+        const canSkipOld=Number.isInteger(s.done)&&s.done>0&&s.done<9999
+        const skipOldWrap=document.createElement('label')
+        skipOldWrap.className='sw rss-skip-old'
+        skipOldWrap.style.cssText='display:flex;align-items:center;gap:7px;margin:10px 0 2px;font-size:12.5px;font-weight:600;color:var(--text);cursor:pointer'
+        const skipOldChk=document.createElement('input')
+        skipOldChk.type='checkbox'
+        skipOldChk.checked=canSkipOld
+        skipOldChk.style.cssText='display:inline-block;width:15px;height:15px;margin:0;flex:none;accent-color:var(--brand)'
+        const skipOldTxt=document.createElement('span')
+        skipOldTxt.textContent='只下第 '+(s.done+1)+' 话及以后（跳过已看）'
+        skipOldWrap.append(skipOldChk,skipOldTxt)
+        if(canSkipOld)autoBox.append(skipOldWrap)
+
         field.append(autoBox)
 
         // Existing rule selector panel
@@ -412,7 +516,12 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
           const detail=[c.include&&'包含 '+c.include,c.exclude&&'排除 '+c.exclude,c.episode].filter(Boolean).join(' · ')
           select.add(new Option(c.name+(c.linked?'（已关联）':'')+(detail?' · '+detail:''),c.name))
         }
-        if(plan.choices.length)existBox.append(existLabel,select)
+        if(plan.choices.length){
+          const preferredChoice=plan.choices.find(c=>c.linked)
+            ||plan.choices.find(c=>!c.regex&&!c.episode&&entries.some(a=>episodes.rssMatches(a.title,c)))
+          if(preferredChoice)select.value=preferredChoice.name
+          existBox.append(existLabel,select)
+        }
         field.append(existBox)
 
         // Live preview card
@@ -454,6 +563,9 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
           okBtn.textContent=mode==='auto'?'订阅并自动下载':mode==='existing'?'订阅并关联规则':(plan.existing?'确定':'仅订阅')
           okBtn.classList.toggle('primary',true)
 
+          const skipOldActive=mode==='auto'&&canSkipOld&&skipOldChk.checked
+          const episodeFilter=skipOldActive?(s.done+1)+'-':''
+
           const c=mode==='auto'?{include:include.value.trim(),exclude:exclude.value.trim()}:mode==='existing'?plan.choices.find(x=>x.name===select.value):null
           const invalid=mode==='auto'&&(!name.value.trim()||/[\\/]/.test(name.value)||existingNames.has(name.value.trim().toLowerCase())||/[?*|\[\]]/.test(include.value+exclude.value))
           okBtn.disabled=invalid||(mode==='existing'&&!select.value)
@@ -491,7 +603,7 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
             preview.append(tip)
             return
           }
-          const matched=c?entries.filter(a=>episodes.rssMatches(a.title,c)):[]
+          const matched=c?entries.filter(a=>episodes.rssMatches(a.title,c)&&(!skipOldActive||!(episodes.number(a.title)>0&&episodes.number(a.title)<=s.done))):[]
           const skipped=entries.filter(a=>!matched.includes(a))
           head.append(mkBadge('将会自动下载 '+matched.length+' / '+entries.length+' 条',matched.length?'ok':'warn'))
           preview.append(head)
@@ -514,11 +626,21 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
             preview.append(row2)
           }
           const tip=document.createElement('div')
-          tip.className='rss-preview-note warn'
-          tip.textContent='注意：确认后，qB 也会自动下载符合条件的已发布旧集。'
+          if(!matched.length){
+            tip.className='rss-preview-note warn'
+            tip.textContent=mode==='existing'?'该规则未匹配到当前单集，可换其他规则或新建自动下载规则。':'未匹配到单集，可展开上方关键词手动调整。'
+          }else if(skipOldActive){
+            tip.className='rss-preview-note ok'
+            tip.style.color='var(--ok-t)'
+            tip.textContent='仅自动下载第 '+(s.done+1)+' 话及以后。'
+          }else{
+            tip.className='rss-preview-note warn'
+            tip.textContent='注意：确认后，qB 也会自动下载符合条件的已发布旧集。'
+          }
           preview.append(tip)
         }
         field.addEventListener('input',refresh)
+        field.addEventListener('change',refresh)
         select.addEventListener('change',refresh)
         refresh()
         $('decisionBody').after(field)
@@ -527,7 +649,8 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
           ok=await decide((plan.existing?'管理订阅':'整部订阅')+' · '+groupName,'《'+plan.title+'》',mode==='auto'?'订阅并自动下载':'确认')
         }finally{field.remove();$('decisionOK').disabled=false}
         if(ok!=='ok'||state!==s||(plan.existing&&mode==='only'))return
-        const payload=mode==='auto'?{rule:name.value.trim(),draft:{include:include.value.trim(),exclude:exclude.value.trim()}}:mode==='existing'?{rule:select.value}:{rule:''}
+        const episodeFilter=mode==='auto'&&canSkipOld&&skipOldChk.checked?(s.done+1)+'-':''
+        const payload=mode==='auto'?{rule:name.value.trim(),draft:{include:include.value.trim(),exclude:exclude.value.trim(),episodeFilter}}:mode==='existing'?{rule:select.value}:{rule:''}
         const result=await desktop.subscribeRSS(r.hash,payload)
         toast(result.status||result.error)
         library()?.refresh(true)
@@ -535,6 +658,7 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
       finally{rssBusy=false;if(state)render()}
       return
     }
+    if(!r)return
     if(op==='link')return openUrl(r.href)
     if(op==='copy'){
       try{await navigator.clipboard.writeText(r.magnet);toast('磁链已复制')}catch{toast('复制失败，请检查剪贴板')}
@@ -578,7 +702,7 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
   modal.addEventListener('keydown',e=>{
     if(e.key==='Escape'&&modal.querySelector(':popover-open')){e.stopPropagation();return}
     if(e.key!=='Tab')return
-    const nodes=[...modal.querySelectorAll('button:enabled,input,select')].filter(n=>n.getClientRects().length)
+    const nodes=[...modal.querySelectorAll('button:enabled,input:not(:disabled),select:not(:disabled)')].filter(n=>n.getClientRects().length)
     if(e.target===nodes[e.shiftKey?0:nodes.length-1]){e.preventDefault();nodes[e.shiftKey?nodes.length-1:0].focus()}
   })
   return {open,close,sync}

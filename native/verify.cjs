@@ -12,6 +12,9 @@ const app=file=>require(path.join(process.cwd(),'electron',file))
 const hash='e'.repeat(40),title='[测试组] 测试番剧 - 03 [简繁][1080p]'
 app('ag').searchResources=async()=>[]
 app('mikan').searchResource=async()=>({ok:true,list:[{title,magnet:'magnet:?xt=urn:btih:'+hash}]})
+const bgmSample={id:400602,source:'bangumi',title:'葬送的芙莉莲',cn:'葬送的芙莉莲',native:'葬送のフリーレン',startDate:'2023-09-29',episodes:28,score:8.5,rank:43,platform:'TV',cover:'',summary:'魔法使芙莉莲踏上了知晓人心的旅途。',genres:['奇幻','治愈','冒险'],aliases:['葬送的芙莉莲','葬送のフリーレン'],url:'https://bgm.tv/subject/400602',weekday:new Date().getDay()}
+app('bangumi').fetchCalendar=async()=>({ok:true,days:[{weekday:new Date().getDay(),label:'今日',items:[bgmSample]}],fetchedAt:Date.now(),fromCache:false})
+app('bangumi').searchAnime=async()=>[bgmSample]
 const sub=app('subscription')
 sub.preview=async()=>({title:'测试番剧',group:'测试组',entries:Array.from({length:11},(_,i)=>({title:'[测试组] 测试番剧 - '+(i+1)+' [1080p][简繁]'})),choices:[{name:'单'},{name:'简日',include:'简日'}],key:'45-78',url:'https://mikanani.me/RSS/Bangumi?bangumiId=45&subgroupid=78'})
 const rules={'单':{enabled:true,affectedFeeds:[],savePath:root}},feeds={'Mikan Project - 测试番剧':{uid:'demo',articles:{}}}

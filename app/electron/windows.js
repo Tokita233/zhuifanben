@@ -9,13 +9,22 @@ const notify=new Map()
 let seq=0,tray,displays=JSON.parse(env.ZFB_SCREENS),login=env.ZFB_LOGIN==='1'
 function post(type,data={}){process.stdout.write(JSON.stringify({type,...data})+'\n')}
 const requests=new Map()
-function request(type,fields){
+function requestFull(type,fields,timeoutMs=10000){
   const token=++seq
   return new Promise(resolve=>{
-    const timer=setTimeout(()=>{requests.delete(token);resolve('Windows 未及时响应，请重试。')},10000)
-    requests.set(token,error=>{clearTimeout(timer);resolve(error||'')})
-    post(type,{...fields,token})
+    let timer=null
+    if(timeoutMs>0){
+      timer=setTimeout(()=>{requests.delete(token);resolve({value:undefined,error:'Windows 未及时响应，请重试。'})},timeoutMs)
+    }
+    requests.set(token,res=>{
+      if(timer)clearTimeout(timer)
+      resolve({value:res?.value,error:res?.error||''})
+    })
+    post(type,{...(fields&&typeof fields==='object'?fields:{}),token})
   })
+}
+function request(type,fields){
+  return requestFull(type,fields,10000).then(res=>res.error||'')
 }
 const app=Object.assign(new EventEmitter(),{
   setAppUserModelId(){},disableHardwareAcceleration(){},setPath(){},
@@ -23,6 +32,7 @@ const app=Object.assign(new EventEmitter(),{
   requestSingleInstanceLock:()=>true,whenReady:()=>Promise.resolve(),
   getVersion:()=>require('../package.json').version,
   quit(){app.emit('before-quit');post('quit')},
+  setTheme(dark){post('theme',{dark:!!dark})},
   getLoginItemSettings:()=>({openAtLogin:login}),
   async setLoginItemSettings(v){
     const error=await request('login',{login:v.openAtLogin})
@@ -83,7 +93,11 @@ const shell={
   showItemInFolder(file){post('reveal',{file})},
   openExternal(url){post('url',{url})}
 }
-const dialog={showErrorBox:(title,body)=>post('error',{title,body})}
+const dialog={
+  showErrorBox:(title,body)=>post('error',{title,body}),
+  pickFolder:(opts={})=>requestFull('pickFolder',opts,0).then(res=>res.value||''),
+  pickFile:(opts={})=>requestFull('pickFile',opts,0).then(res=>res.value||'')
+}
 function prefs(){
  const event={sender:windows.get('main').webContents}
  ipcMain.emit('library:prefs',event)
@@ -92,7 +106,7 @@ function prefs(){
 async function dispatch(m){
  const w=windows.get(m.win)
  switch(m.type){
- case 'result':requests.get(m.token)?.(m.error);requests.delete(m.token);break
+ case 'result':requests.get(m.token)?.({value:m.value,error:m.error});requests.delete(m.token);break
  case 'ready':w.loading=false;w.webContents.emit('did-finish-load');w.emit('ready-to-show');break
  case 'activate':app.emit('second-instance',null,m.args);break
  case 'tray':tray.emit('click');break
@@ -107,13 +121,13 @@ async function dispatch(m){
  case 'close':w.emit('close',{preventDefault(){}});break
  case 'exit':app.quit();break
  case 'call':{
-   const {id,channel,args}=m.message
+   const {id,channel,args=[]}=m.message
    const event={sender:w.webContents}
    try{
      let value
-     if(!id && channel==="library:summary")ipcMain.emit(channel,event,...args)
+     if(!id && (channel==='library:summary' || channel==='app:setTheme'))ipcMain.emit(channel,event,...args)
      else if(handles.has(channel))value=await handles.get(channel)(event,...args)
-     else if(['library:summary','library:watchHistory','library:prefs'].includes(channel)){
+     else if(['library:summary','library:watchHistory','library:prefs','app:setTheme'].includes(channel)){
        ipcMain.emit(channel,event,...args)
        value=event.returnValue
        if(channel==='library:prefs'&&value===false)throw Error('本地库设置未保存')

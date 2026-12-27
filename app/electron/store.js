@@ -6,6 +6,51 @@ const path = require('path');
 
 const KEEP = 20;                    // 最多保留多少份快照
 const THROTTLE_MS = 3 * 60 * 1000;  // 至少间隔 3 分钟才留一份，避免频繁写盘
+const RETRY_CODES = new Set(['EPERM', 'EBUSY', 'EACCES']);
+const sleepBuf = typeof SharedArrayBuffer === 'function' ? new Int32Array(new SharedArrayBuffer(4)) : null;
+let tmpSeq = 0;
+
+function syncDelay(ms) {
+  if (sleepBuf) {
+    try { Atomics.wait(sleepBuf, 0, 0, ms); return; } catch { /* 回退忙等 */ }
+  }
+  const end = Date.now() + ms;
+  while (Date.now() < end) { /* 忽略 */ }
+}
+
+function uniqueTmp(file) {
+  tmpSeq = (tmpSeq + 1) % 1000000;
+  return file + '.' + process.pid + '.' + Date.now() + '.' + tmpSeq + '.tmp';
+}
+
+function renameWithRetry(tmp, target, tries = 4) {
+  let err;
+  for (let i = 0; i < tries; i++) {
+    try {
+      fs.renameSync(tmp, target);
+      return;
+    } catch (e) {
+      err = e;
+      if (i + 1 < tries && e && RETRY_CODES.has(e.code)) {
+        syncDelay(30 * (i + 1));
+        continue;
+      }
+      throw e;
+    }
+  }
+  throw err;
+}
+
+function atomicWriteJson(target, value) {
+  const tmp = uniqueTmp(target);
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(value, null, 2), 'utf8');
+    renameWithRetry(tmp, target, 4);
+  } catch (e) {
+    try { fs.unlinkSync(tmp); } catch { /* 忽略 */ }
+    throw e;
+  }
+}
 
 class Store {
   constructor(file, opts) {
@@ -48,8 +93,7 @@ class Store {
       if(this.bundle){
         const data=this.read();
         if(!Array.isArray(data?.tasks))throw Error('原数据无法读取');
-        fs.writeFileSync(dest+'.tmp',JSON.stringify(this.bundle(data),null,2));
-        fs.renameSync(dest+'.tmp',dest);
+        atomicWriteJson(dest,this.bundle(data));
       }else fs.copyFileSync(this.file,dest);
       this.trim();
     } catch (e) {
@@ -89,9 +133,7 @@ class Store {
     const dir = path.dirname(this.file);
     fs.mkdirSync(dir, { recursive: true });
     if(!opts?.skipSnapshot)this.snapshot(!!opts?.forceBackup);
-    const tmp = this.file + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
-    fs.renameSync(tmp, this.file);
+    atomicWriteJson(this.file, data);
     return true;
   }
 }
