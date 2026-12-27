@@ -7,7 +7,7 @@ const aliases = [
   ['赛博朋克 边缘行者','Cyberpunk Edgerunners'],
   ['JOJO奇妙冒险 飙马野郎 2nd&3rd STAGE','Steel Ball Run： JoJo no Kimyou na Bouken','STEEL BALL RUN JoJos Bizarre Adventure','飙马野郎 JOJO的奇妙冒险 第一赛段'],
   ['名侦探 光之美少女','Star-Detective_Precure'],
-  ['脑洞学生会','學生會也有洞','学生会也有洞','Seitokai ni mo Ana wa Aru'],
+  ['脑洞学生会','學生會也有洞','学生会也有洞','生徒会にも穴はある','Seitokai ni mo Ana wa Aru','Even the Student Council Has Its Holes'],
   ['某暗部的少女共栖','暗部共生少女'],
   ['药屋少女的呢喃','Kusuriya no Hitorigoto'],
   ['冰之城墙','The Ramparts of Ice','Koori no Jouheki'],
@@ -106,7 +106,7 @@ const titles=(()=>{
       }
       score(src.base,100)
       // A translated segment must stand alone, never merely be a prefix of a sequel.
-      for(const seg of String(series).split(/[\[\]【】「」《》()（）/|／｜]+|(?<=[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}])\s+(?=[a-z])|(?<=[a-z])\s+(?=[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}])/iu)){
+      for(const seg of String(series).split(/[\[\]【】「」《》()（）{}｛｝/|／｜]+|(?<=[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}])\s+(?=[a-z])|(?<=[a-z])\s+(?=[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}])/iu)){
         const term=parse(seg).base
         if(term!==src.base&&term.length>=3)score(term,94)
       }

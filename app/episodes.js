@@ -30,16 +30,19 @@ const episodes=(()=>{
   const mediaExt=/\.(?:mkv|mp4|avi|webm|mov|m4v|ts|flv|rmvb|wmv|torrent)$/i
   const bracket=/^[【\[]([^】\]]{1,100})[】\]]\s*/
   const technical=/^(?:\d{3,4}[pi]|\d{3,4}x\d{3,4}|[248]K|BD(?:RIP|REMUX)?|WEB(?:-?DL|RIP)?|TVRIP|DVDRIP|HEVC|AVC|AAC|FLAC|CH[ST]|GB|BIG5|[简簡繁]|x26[45]|H\.?26[45]|10bit|8bit)/i
+  const edition=/^(?:TV版?|无修版?|無修版?|AT-?X版?|BD(?:Rip)?版?|WEB(?:-?DL|Rip)?版?|未删减版?|未刪減版?|圣光版?|聖光版?|暗牧版?|修正版?|重制版?|重製版?|简中?|簡中?|繁中?|简繁|簡繁|CHS|CHT|BIG5|GB|Uncensored|Censored|正片|主线|主線|1080p|720p|2160p|4K)(?:\s*[&+/]\s*(?:TV版?|无修版?|無修版?|AT-?X版?|BD(?:Rip)?版?|WEB(?:-?DL|Rip)?版?|未删减版?|未刪減版?|简中?|簡中?|繁中?|CHS|CHT|Uncensored|Censored))*$/i
   function bodyOf(text){
     const head=bracket.exec(text)
     if(!head)return text
     const rest=text.slice(head[0].length)
+    if(rest&&edition.test(head[1].trim()))return rest
     // [Title][01] has no release group. Keep the title as the source key.
     if(!rest||/^(?:[\[【]\s*(?:第\s*|EP?\.?\s*)?\d+(?:[话話集]|_\d+|\s*\(\d+\))?(?:v\d+)?[】\]]|[-–]\s*\d|第\s*\d|S\d+E\d|EP?\d)/i.test(rest))return text
     return rest.replace(/^[\[【](?:(?:\d{2,4}年)?\d{1,2}月(?:新番|番)?|新番|WEB-?DL|BDRip|TVRip|DVDRip)[】\]]\s*/i,'')
   }
   function seriesOf(prefix){
     return prefix.trim().replace(/[\s._\-–—]+$/,'').replace(/^[\[【]([^\]】]+)[\]】]$/,'$1')
+      .replace(/(?:[\s._\-–—]+(?:TV版|无修版?|無修版?|AT-?X版?|未删减版?|未刪減版?|Uncensored|Censored))+$/i,'')
       .replace(/\./g,' ').replace(/\s+/g,' ').trim()
   }
   function revision(text){
@@ -115,7 +118,7 @@ const episodes=(()=>{
       /(?:^|[ ._\-【\[])(?:S(\d{1,2})[ ._-]*E(?:P)?[ ._-]*)(\d{1,4}(?:\.\d+(?![a-z\d]))?)/ig,
       /(?:^|[^\da-z])(\d{1,2})x(\d{2})(?!\d)/ig,
       /(?:第\s*|[\[【]\s*(?:EP?\.?\s*)?|[\s_][-–—]\s*(?:EP?\.?\s*)?|(?:^|[^a-z0-9])(?:EP(?:ISODE)?|E|#)[ ._-]*|(?=\d{1,4}\s*[话話集])|\s+(?=\d{1,4}【))()(\d{1,4}(?:\.\d+(?![a-z\d]))?)/ig,
-      /(?:^|[ ._])()(\d{1,4}(?:\.\d+(?![a-z\d]))?)(?=(?:v\d+)?(?:\s*[\[【]|$))/ig
+      /(?:^|[ ._])()(\d{1,4}(?:\.\d+(?![a-z\d]))?)(?=(?:v\d+)?(?:\s*(?:完结|完結|完|END|FIN|[\[【(])|$))/ig
     ]
     for(let pi=0;pi<patterns.length;pi++){
       const re=patterns[pi]
@@ -149,13 +152,28 @@ const episodes=(()=>{
   function fileRelease(file){
     const parts=String(file||'').split(/[\\/]/)
     const r=parseRelease(parts.pop())
-    if(!r.series||/^S\d+$/i.test(r.series)){
-      let folder=parts.pop()||''
-      if(/^(?:S(?:eason)?\s*\d+|第.+[季期])$/i.test(folder)){
-        if(!r.series)r.series=folder
-        folder=parts.pop()||''
+    // Climb parent folders (skipping edition-only folders, remembering season folder)
+    // so both bare filenames and English-named files inside a bilingual torrent folder match cleanly.
+    let folder=parts.pop()||'', seasonTag=''
+    while(folder&&(edition.test(folder)||/^(?:S(?:eason)?\s*\d+|第.+[季期])$/i.test(folder))){
+      if(/^(?:S(?:eason)?\s*\d+|第.+[季期])$/i.test(folder)&&!seasonTag)seasonTag=folder
+      folder=parts.pop()||''
+    }
+    const validFolder=folder&&!/^[a-z]:$/i.test(folder)?folder:''
+    const fp=validFolder?parseRelease(validFolder):null
+    const folderBase=fp?(fp.series||validFolder):''
+    const braceMatch=validFolder?validFolder.match(/\{([^}]{2,240})\}/):null
+    const folderAlias=[folderBase,braceMatch?braceMatch[1]:''].filter(Boolean).join(' | ')
+    const needSeries=!r.series||/^S\d+$/i.test(r.series)||edition.test(r.series)
+    if(needSeries&&validFolder){
+      if(edition.test(r.series))r.series=''
+      const suffix=r.series||seasonTag
+      r.series=[folderBase,suffix&&!folderBase.toLowerCase().includes(suffix.toLowerCase())?suffix:''].filter(Boolean).join(' ')
+      if(r.kind==='unknown'&&!r.ep&&fp.kind==='episode'&&fp.ep>0){
+        r.kind=fp.kind;r.ep=fp.ep;r.absolute=fp.absolute;r.explicitSeason=fp.explicitSeason
       }
-      if(folder&&!/^[a-z]:$/i.test(folder))r.series=[folder,r.series].filter(Boolean).join(' ')
+    }else if(folderAlias&&folderAlias.toLowerCase()!==r.series.toLowerCase()){
+      r.folderSeries=seasonTag?[folderAlias,seasonTag].join(' '):folderAlias
     }
     return r
   }
@@ -209,10 +227,17 @@ const episodes=(()=>{
       return prior.get(task.id)
     }
     function resolve(release,context=null){
-      const {series,ep,kind,absolute}=release
+      const {series,ep,kind,absolute,folderSeries}=release
       const manual=bindings.get(series)
-      const result=source(series)
-      const meta=titles.parse(series)
+      let result=source(series)
+      let meta=titles.parse(series)
+      if(!manual&&!result.task&&folderSeries){
+        const folderRes=source(folderSeries)
+        if(folderRes.task||(folderRes.candidate&&!result.candidate)){
+          result=folderRes
+          if(!meta.season&&!meta.part)meta=titles.parse(folderSeries)
+        }
+      }
       const target=profiles.get(context?.id)
       const reject=(reason,candidate=null,suggestedOffset=0)=>({task:null,ep:0,reason,review:true,offset:0,candidate,suggestedOffset})
       if(manual&&!result.task)return reject(result.reason)

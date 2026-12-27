@@ -114,7 +114,7 @@ test('parseRelease handles 50+ real-world fansub, scene, dual-counter, revision,
   const multiTech = episodes.parseRelease('[LoliHouse][葬送的芙莉莲][WebRip][1080p][05].mkv');
   assert.equal(multiTech.series, '葬送的芙莉莲');
 
-  // Folder fallback for bare episode filenames
+  // Folder fallback for bare episode filenames & multi-version (TV版/无修版) folders
   const folder1 = episodes.fileRelease('D:\\Anime\\葬送的芙莉莲\\Season 2\\05.mkv');
   assert.equal(folder1.series, '葬送的芙莉莲 Season 2');
   assert.equal(folder1.ep, 5);
@@ -122,6 +122,29 @@ test('parseRelease handles 50+ real-world fansub, scene, dual-counter, revision,
   const folder2 = episodes.fileRelease('D:\\Anime\\冰之城墙\\第2期\\S02E03.mkv');
   assert.equal(folder2.series, '冰之城墙 S02');
   assert.equal(folder2.ep, 3);
+
+  const stuTask = { id: 'stu', title: '脑洞学生会', media: { total: 12 } };
+  const stuResolver = episodes.resolver(titles, [stuTask]);
+  const multiVerFolder = '[TV版&无修版] 学生会也有洞!  - EP12 END [简 ／ 繁] (1080p H.264 AAC SRTx2) {生徒会にも穴はある！ | 脑洞学生会 | Even the Student Council Has Its Holes!}';
+  for (const relPath of [
+    multiVerFolder + '\\TV版.mkv',
+    multiVerFolder + '\\无修版.mkv',
+    multiVerFolder + '\\[TV版] EP12.mkv',
+    multiVerFolder + '\\[无修版] 12.mkv',
+    multiVerFolder + '\\TV版\\12.mkv',
+    multiVerFolder + '\\无修版\\EP12.mkv',
+    multiVerFolder + '\\[UnknownTitle] CompletelyDifferentRomaji - 12 [1080p].mkv',
+    multiVerFolder + '\\【10月】学生会也有洞！ 12（完结）【TV放送版】.mp4',
+    multiVerFolder + '\\【10月】学生会也有洞！ 12（完结）【限制解除版】.mp4',
+    'Even the Student Council Has Its Holes! - EP12 END [1080p].mkv',
+    '学生会也有洞! 无修版 - EP12 END [简].mkv',
+    '学生会也有洞! TV版 - EP12 END [简].mkv',
+    '[Group] 生徒会にも穴はある！ - EP12 END [简].mkv'
+  ]) {
+    const out = stuResolver.resolve(episodes.fileRelease(relPath));
+    assert.equal(out.task, stuTask, 'Failed to match: ' + relPath);
+    assert.equal(out.ep, 12, 'Wrong ep for: ' + relPath);
+  }
 });
 
 // ============================================================================

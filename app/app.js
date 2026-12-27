@@ -29,7 +29,7 @@
 
   /* ============ 存储与基础状态 ============ */
   var desktop = (window.desktop && window.desktop.isDesktop) ? window.desktop : null;
-  var APP_VER = '3.2.0', APP_BY = 'by 风之语、有心';
+  var APP_VER = '3.2.1', APP_BY = 'by 风之语、有心';
   var APP_TAG = 'v' + APP_VER + ' ' + APP_BY;
   var tasks = [], settings = { theme: 'light' };
   var detectedPlayerPath = '';
