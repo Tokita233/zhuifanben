@@ -4,7 +4,7 @@
 
 # 追番本
 
-**v3.2.1 · Windows 轻量级本地追番管理、下载追踪与自动同步桌面应用**
+**v3.2.2 · Windows 轻量级本地追番管理、下载追踪与自动同步桌面应用**
 
 *by 风之语、有心*
 
@@ -64,7 +64,7 @@
 
 ## 快速上手
 
-1. **下载安装**：前往 [Releases](https://github.com/Tokita233/zhuifanben/releases) 下载 `追番本-3.2.1-win-x64-安装-含qB.exe` 运行安装。
+1. **下载安装**：前往 [Releases](https://github.com/Tokita233/zhuifanben/releases) 下载 `追番本-3.2.2-win-x64-安装-含qB.exe` 运行安装。
    - 向导会自动检测本机是否有 D 盘（无 D 盘时默认使用 `Videos\Anime`）、检测本机播放器与已有 qBittorrent；首次使用建议保持勾选「安装内置便携版 qBittorrent」。
    - 系统需要 Windows 10 / 11 64 位与 Microsoft Edge WebView2 运行时（Win11 及更新过的 Win10 通常已自带）。
 2. **加入想追的番剧**：
@@ -78,7 +78,7 @@
 <details>
 <summary><b>1. Windows Defender / SmartScreen 提示「已保护你的电脑」怎么办？</b></summary>
 
-开源个人项目未购买商业 EV 代码签名证书，首次运行安装包时 Windows 可能会弹出蓝色 SmartScreen 提示。点击 **「更多信息」→「仍要运行」** 即可。你也可以用 PowerShell 运行 `Get-FileHash 追番本-3.2.1-win-x64-安装-含qB.exe -Algorithm SHA256` 对照 Release 页面的 `SHA256SUMS.txt` 核验文件完整性。
+开源个人项目未购买商业 EV 代码签名证书，首次运行安装包时 Windows 可能会弹出蓝色 SmartScreen 提示。点击 **「更多信息」→「仍要运行」** 即可。你也可以用 PowerShell 运行 `Get-FileHash 追番本-3.2.2-win-x64-安装-含qB.exe -Algorithm SHA256` 对照 Release 页面的 `SHA256SUMS.txt` 核验文件完整性。
 </details>
 
 <details>
@@ -119,6 +119,12 @@
 </details>
 
 ## 更新日志
+
+### 3.2.2
+- **修复大番剧库启动偶发卡死（双向管道死锁）**：
+  - 将 WPF 宿主与内置 Node 后台之间的 `stdin` 写入与 `stdout` 读取全部解耦到无界 `Channel<string>` 与独立后台线程（`WriteLoop` / `PumpStdout`），彻底消除当本地追番记录体积较大时启动瞬间填满 4 KB 匿名管道缓冲区导致的界面假死。
+- **Logo 视觉微调**：
+  - 将极简「番」字圆标中的主体字形上移 4px，优化上下视觉留白比例，同步重新生成 7 档分辨率 `icon.ico`。
 
 ### 3.2.1
 - **多版本单集文件夹与完结括号命名识别增强**：

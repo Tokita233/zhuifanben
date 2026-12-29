@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Diagnostics;
 using System.Threading;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -72,6 +73,9 @@ class Host : Application {
 
     readonly Forms.NotifyIcon tray=new();
     readonly Process worker=new();
+    readonly Channel<string> sendQueue=Channel.CreateUnbounded<string>(new UnboundedChannelOptions{SingleReader=true});
+    readonly Channel<string> recvQueue=Channel.CreateUnbounded<string>(new UnboundedChannelOptions{SingleWriter=true,SingleReader=true});
+    Task writerTask;
     readonly Dictionary<string,Window> windows=new();
     readonly Dictionary<string,CoreWebView2> pages=new();
     readonly UTF8Encoding utf=new(false);
@@ -154,10 +158,12 @@ class Host : Application {
     void Stop(int code=0){
         if(closing)return;
         closing=true;
+        sendQueue.Writer.TryComplete();
         SystemEvents.DisplaySettingsChanged-=DisplaysChanged;
         noticeTimer.Stop();
         try{tray.Visible=false;tray.Dispose();}catch{}
         if(started){
+            try{writerTask?.Wait(300);}catch{}
             try{
                 if(!worker.HasExited){
                     try{worker.StandardInput.Close();}catch{}
@@ -192,8 +198,7 @@ class Host : Application {
     void DisplaysChanged(object sender,EventArgs e)=>Dispatcher.InvokeAsync(()=>Send(new{type="screens",displays=Displays()}));
     void Send(object data){
         if(closing||!started||worker.HasExited)return;
-        try{worker.StandardInput.WriteLine(JsonSerializer.Serialize(data));}
-        catch(IOException err){Fail(err);}
+        sendQueue.Writer.TryWrite(JsonSerializer.Serialize(data));
     }
     static string Node(){
         var cfg=Path.Combine(Root,"node.path");
@@ -241,6 +246,8 @@ class Host : Application {
             if(string.Equals(run?.GetValue(Login) as string,LoginCommand,StringComparison.OrdinalIgnoreCase))p.Environment["ZFB_LOGIN"]="1";
         }catch(Exception e){Log(e.Message);}
         worker.Start();started=true;
+        writerTask=Task.Run(WriteLoop);
+        _=Task.Run(PumpStdout);
         worker.ErrorDataReceived+=(_,e)=>{if(e.Data!=null)Dispatcher.InvokeAsync(()=>Log(e.Data));};
         worker.BeginErrorReadLine();
         tray.Icon=new Drawing.Icon(Path.Combine(Assets,"electron","assets","icon.ico"));
@@ -252,9 +259,30 @@ class Host : Application {
         SystemEvents.DisplaySettingsChanged+=DisplaysChanged;
         _=Read();
     }
+    async Task WriteLoop(){
+        try{
+            await foreach(var line in sendQueue.Reader.ReadAllAsync().ConfigureAwait(false)){
+                if(closing||worker.HasExited)break;
+                await worker.StandardInput.WriteLineAsync(line).ConfigureAwait(false);
+            }
+        }catch(IOException err){
+            if(!closing)await Dispatcher.InvokeAsync(()=>Fail(err));
+        }catch(ObjectDisposedException){}
+    }
+    async Task PumpStdout(){
+        try{
+            while(!closing&&await worker.StandardOutput.ReadLineAsync().ConfigureAwait(false) is string line){
+                recvQueue.Writer.TryWrite(line);
+            }
+        }catch(Exception err){
+            if(!closing){recvQueue.Writer.TryComplete(err);return;}
+        }
+        recvQueue.Writer.TryComplete();
+    }
     async Task Read(){
         try{
-            while(!closing&&await worker.StandardOutput.ReadLineAsync() is string line){
+            await foreach(var line in recvQueue.Reader.ReadAllAsync()){
+                if(closing)break;
                 if(!line.StartsWith("{")){Log(line);continue;}
                 using var doc=JsonDocument.Parse(line);
                 await Handle(doc.RootElement);
