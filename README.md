@@ -12,13 +12,21 @@
 [![Installer](https://img.shields.io/badge/安装包-约%2094%20MB（内置便携%20qB）-10b981?style=flat-square)](https://github.com/Tokita233/zhuifanben/releases)
 [![License](https://img.shields.io/badge/License-MIT-3b82f6?style=flat-square)](LICENSE)
 
-[**下载最新安装包**](https://github.com/Tokita233/zhuifanben/releases) · [**界面预览**](#界面预览) · [**快速上手**](#快速上手) · [**常见问题**](#常见问题-faq) · [**更新日志**](#更新日志)
+[**下载最新安装包**](https://github.com/Tokita233/zhuifanben/releases) · [**观看介绍片**](#今晚追什么) · [**界面预览**](#界面预览) · [**快速上手**](#快速上手) · [**常见问题**](#常见问题-faq) · [**更新日志**](#更新日志)
 
 </div>
 
 ---
 
 在 Windows 上用 **qBittorrent** 下载番剧、用 **弹弹play**（或 PotPlayer / mpv / VLC / MPC）看番时，追番本帮你一眼看清 **今天更新了什么、哪几集已经下好、看到哪一话了**，并把找资源、订阅字幕组 RSS、本地选集播放与观看进度同步串成顺手的闭环。
+
+## 今晚追什么
+
+这季度，追哪部番？跟着《冰之城墙》第 6 话，看看怎么订阅新番、换字幕组下载，以及看完后自动记录进度。
+
+[![追番本《今晚追什么》开场预览，点击下载完整视频](docs/media/tonight.gif)](https://github.com/Tokita233/zhuifanben/releases/download/v3.2.1/Zhuifanben-Tonight-1080p60.mp4)
+
+[**下载完整介绍片《今晚追什么》**](https://github.com/Tokita233/zhuifanben/releases/download/v3.2.1/Zhuifanben-Tonight-1080p60.mp4) · 40.5 秒 · 1080p60 · MP4 · 40.8 MB
 
 ## 界面预览
 
