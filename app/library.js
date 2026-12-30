@@ -216,7 +216,12 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
     groups.sort((a,b)=>Number(!!b.ready)-Number(!!a.ready))
   }
   function score(f){
-    return (f.play?.ratio>0 && f.play.ratio<watchRatio()?100:0)+Math.min(9,(f.version||1)-1)*10+(/chs|jpsc|简/i.test(f.name)?3:f.sub?2:0)
+    return (episodes.canResume(f.play,watchRatio())?100:0)+Math.min(9,(f.version||1)-1)*10+(/chs|jpsc|简/i.test(f.name)?3:f.sub?2:0)
+  }
+  function playLabel(g,ep,file){
+    const label=episodeLabel(g,ep)
+    if(!episodes.canResume(file.play,watchRatio()))return '▶ 播放'+label
+    return '<span class="play-symbol">▶ </span>继续'+label+' <span class="resume-at"><span>· </span>'+episodes.position(file.play)+'</span>'
   }
   function nextState(t){
     const g=byTask.get(t.id), ep=t.media.progress+1
@@ -235,9 +240,8 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
     const id=esc(t.id),title=esc(t.title)
     let action=''
     if(ready){
-      const resume=file.play?.ratio>0&&file.play.ratio<watchRatio()
       const pName=playerName()
-      action='<button class="btn primary" data-play="'+file.index+'" title="用'+esc(pName)+'播放第 '+ep+' 话">▶ '+(resume?'继续 · '+episodes.position(file.play):'播放第 '+ep+' 话')+'</button>'
+      action='<button class="btn primary" data-play="'+file.index+'" title="用'+esc(pName)+'播放第 '+ep+' 话">'+playLabel(g,ep,file)+'</button>'
     }else if(job){
       action='<button class="btn transfer" data-transfers="'+id+'" title="查看第 '+ep+' 话的下载任务">'+esc(job.state)+' '+job.percent+'%</button>'
     }else if(missing&&ep===1&&!g?.eps.size){
@@ -436,7 +440,7 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
       const done=g.t?.media.progress||0, key=g.t?.id||g.title
       const selected=chosen.get(key)
       const n=g.eps.has(selected)?selected:g.eps.has(g.next)?g.next:g.order.at(-1)??g.extras[0]
-      const file=g.eps.get(n)[0],label=episodeLabel(g,n)
+      const file=g.eps.get(n)[0]
       const labels=[g.t?'已看 '+done:'未关联','正片 '+g.order.length+' 话']
       if(g.extras.length)labels.push('番外 / 其他 '+g.extras.length)
       const gaps=g.missing.filter(ep=>!jobs.some(j=>j.id===g.t.id&&j.ep===ep))
@@ -444,7 +448,6 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
       if(multi)labels.push(multi+' 话有多版本')
       const showMark=g.t?.media.status==='watching'&&Number.isInteger(n)&&n>done&&(!g.t.media.total||n<=g.t.media.total)
       const mark=n>done+1?'标为看到第 '+n+' 话':'标记已看 '+n
-      const resume=file.play?.ratio>0&&file.play.ratio<watchRatio()
       const button=(ep,text)=>{
         const cls=['btn']
         if(n===ep)cls.push('primary')
@@ -457,7 +460,7 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
       const reviewFiles=allFiles.filter(f=>f.review)
       const quickFile=!g.t?reviewFiles.find(f=>f.candidate):null
       return '<article data-library-group="'+i+'"><div class="line"><div><b>'+esc(g.title)+'</b><p>'+labels.join('　')+'</p></div>'+
-        '<button class="btn primary" data-play="'+file.index+'">▶ '+(resume?'继续':'播放')+label+'</button>'+
+        '<button class="btn primary" data-play="'+file.index+'">'+playLabel(g,n,file)+'</button>'+
         (showMark?'<button class="btn" data-seen="'+i+'" data-number="'+n+'">'+mark+'</button>':'')+'</div>'+
         (reviewFiles.length?'<div class="review-bar"><span>匹配待确认 · '+esc(reviewFiles[0].match||'请核对关联与集数')+'</span>'+(quickFile?'<button class="btn primary" data-confirm-bind="'+quickFile.index+'" data-target-id="'+esc(quickFile.candidate.id)+'" data-offset="'+(quickFile.suggestedOffset||0)+'">确认关联为「'+esc(quickFile.candidate.title)+'」'+(quickFile.suggestedOffset?'（减 '+quickFile.suggestedOffset+'）':'')+'</button>':'')+'</div>':'')+
         (gaps.length?'<div class="gaps">本地缺集 '+gaps.map(ep=>findButton(g.title,ep,'找第 '+ep+' 话')).join('')+'</div>':'')+
@@ -652,7 +655,8 @@ function createLibrary({getSettings,decide,mediaTasks,markThrough,watchOne,esc,t
     if(data.revisions)delete data.revisions.files
     data.synced=true
     groupFiles()
-    if(advanceProgress())render(true)
+    advanceProgress()
+    render(true)
     if(panel.open)paint()
   }
   desktop.onHistory?.(records=>{pendingHistory=records;applyHistory()})

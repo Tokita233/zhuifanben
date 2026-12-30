@@ -473,6 +473,7 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
         autoBox.append(adv)
 
         const canSkipOld=Number.isInteger(s.done)&&s.done>0&&s.done<9999
+        const startEpisode=s.done+1
         const skipOldWrap=document.createElement('label')
         skipOldWrap.className='sw rss-skip-old'
         skipOldWrap.style.cssText='display:flex;align-items:center;gap:7px;margin:10px 0 2px;font-size:12.5px;font-weight:600;color:var(--text);cursor:pointer'
@@ -481,7 +482,7 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
         skipOldChk.checked=canSkipOld
         skipOldChk.style.cssText='display:inline-block;width:15px;height:15px;margin:0;flex:none;accent-color:var(--brand)'
         const skipOldTxt=document.createElement('span')
-        skipOldTxt.textContent='只下第 '+(s.done+1)+' 话及以后（跳过已看）'
+        skipOldTxt.textContent='只下第 '+startEpisode+' 话及以后（跳过已看）'
         skipOldWrap.append(skipOldChk,skipOldTxt)
         if(canSkipOld)autoBox.append(skipOldWrap)
 
@@ -498,7 +499,7 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
         select.style.cssText='width:100%'
         select.setAttribute('aria-label','qB 自动下载规则')
         for(const c of plan.choices){
-          const detail=[c.include&&'包含 '+c.include,c.exclude&&'排除 '+c.exclude,c.episode].filter(Boolean).join(' · ')
+          const detail=c.regex?'正则规则':[c.include&&'包含 '+c.include,c.exclude&&'排除 '+c.exclude,c.episode].filter(Boolean).join(' · ')
           select.add(new Option(c.name+(c.linked?'（已关联）':'')+(detail?' · '+detail:''),c.name))
         }
         if(plan.choices.length){
@@ -507,6 +508,13 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
           if(preferredChoice)select.value=preferredChoice.name
           existBox.append(existLabel,select)
         }
+        const repairLabel=document.createElement('label')
+        repairLabel.className='rss-skip-old'
+        const repair=document.createElement('input')
+        repair.type='checkbox'
+        repairLabel.append(repair,' 修复旧版「跳过已看」规则，保留原起始话数和关键词。确认后可能立即下载符合条件的已发布单集。')
+        select.addEventListener('change',()=>{repair.checked=false;refresh()})
+        existBox.append(repairLabel)
         field.append(existBox)
 
         // Live preview card
@@ -549,11 +557,13 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
           okBtn.classList.toggle('primary',true)
 
           const skipOldActive=mode==='auto'&&canSkipOld&&skipOldChk.checked
-          const episodeFilter=skipOldActive?(s.done+1)+'-':''
-
           const c=mode==='auto'?{include:include.value.trim(),exclude:exclude.value.trim()}:mode==='existing'?plan.choices.find(x=>x.name===select.value):null
+          const legacy=mode==='existing'&&c?.repairable
+          repairLabel.hidden=!legacy
+          const episodeFilter=skipOldActive?startEpisode+'-':legacy?c.episode:''
+          if(legacy)okBtn.textContent='修复旧版规则'
           const invalid=mode==='auto'&&(!name.value.trim()||/[\\/]/.test(name.value)||existingNames.has(name.value.trim().toLowerCase())||/[?*|\[\]]/.test(include.value+exclude.value))
-          okBtn.disabled=invalid||(mode==='existing'&&!select.value)
+          okBtn.disabled=invalid||(mode==='existing'&&!select.value)||(legacy&&!repair.checked)
 
           preview.replaceChildren()
           const head=document.createElement('div')
@@ -579,16 +589,17 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
             preview.append(head)
             return
           }
-          if(c&&advanced(c)){
+          if(c&&!legacy&&advanced(c)){
             head.append(mkBadge('高级规则','muted'))
             preview.append(head)
             const tip=document.createElement('div')
             tip.className='rss-preview-note'
-            tip.textContent='该规则包含正则或集数过滤，请在 qB 的 RSS 下载器中查看匹配结果。'
+            tip.textContent=/^\d+-$/.test(c.episode)?'旧版集数条件可能失效。共用或高级规则请在 qB 核对，或为本番单独新建规则。':'该规则包含正则或集数过滤，请在 qB 的 RSS 下载器中查看匹配结果。'
             preview.append(tip)
             return
           }
-          const matched=c?entries.filter(a=>episodes.rssMatches(a.title,c)&&(!skipOldActive||!(episodes.number(a.title)>0&&episodes.number(a.title)<=s.done))):[]
+          const matches=c&&episodes.rssPreview(c.include||'',c.exclude||'',episodeFilter)
+          const matched=matches?entries.filter(a=>matches(a.title)):[]
           const skipped=entries.filter(a=>!matched.includes(a))
           head.append(mkBadge('将会自动下载 '+matched.length+' / '+entries.length+' 条',matched.length?'ok':'warn'))
           preview.append(head)
@@ -614,10 +625,10 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
           if(!matched.length){
             tip.className='rss-preview-note warn'
             tip.textContent=mode==='existing'?'该规则未匹配到当前单集，可换其他规则或新建自动下载规则。':'未匹配到单集，可展开上方关键词手动调整。'
-          }else if(skipOldActive){
+          }else if(episodeFilter){
             tip.className='rss-preview-note ok'
             tip.style.color='var(--ok-t)'
-            tip.textContent='仅自动下载第 '+(s.done+1)+' 话及以后。'
+            tip.textContent='按发布标题从第 '+parseInt(episodeFilter,10)+' 话开始，跳过无法识别集数的条目。'
           }else{
             tip.className='rss-preview-note warn'
             tip.textContent='注意：确认后，qB 也会自动下载符合条件的已发布旧集。'
@@ -627,15 +638,16 @@ function createResourceSearch({$,desktop,decide,library,mediaTasks,airedCount,es
         field.addEventListener('input',refresh)
         field.addEventListener('change',refresh)
         select.addEventListener('change',refresh)
-        refresh()
         $('decisionBody').after(field)
         let ok
         try{
-          ok=await decide((plan.existing?'管理订阅':'整部订阅')+' · '+groupName,'《'+plan.title+'》',mode==='auto'?'订阅并自动下载':'确认')
+          const pending=decide((plan.existing?'管理订阅':'整部订阅')+' · '+groupName,'《'+plan.title+'》','确认')
+          refresh()
+          ok=await pending
         }finally{field.remove();$('decisionOK').disabled=false}
         if(ok!=='ok'||state!==s||(plan.existing&&mode==='only'))return
-        const episodeFilter=mode==='auto'&&canSkipOld&&skipOldChk.checked?(s.done+1)+'-':''
-        const payload=mode==='auto'?{rule:name.value.trim(),draft:{include:include.value.trim(),exclude:exclude.value.trim(),episodeFilter}}:mode==='existing'?{rule:select.value}:{rule:''}
+        const episodeFilter=mode==='auto'&&canSkipOld&&skipOldChk.checked?startEpisode+'-':''
+        const payload=mode==='auto'?{rule:name.value.trim(),draft:{include:include.value.trim(),exclude:exclude.value.trim(),episodeFilter}}:mode==='existing'?{rule:select.value,repair:repair.checked}:{rule:''}
         const result=await desktop.subscribeRSS(r.hash,payload)
         toast(result.status||result.error)
         library()?.refresh(true)

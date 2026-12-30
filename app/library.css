@@ -540,6 +540,7 @@
   font-weight: 700;
 }
 
+.rss-skip-old[hidden] { display: none; }
 .rss-skip-old {
   display: flex;
   align-items: center;

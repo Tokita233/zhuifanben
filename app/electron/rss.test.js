@@ -108,7 +108,7 @@ test('feedHealth customOffset overrides default and supports explicit 0 and reso
   assert.deepEqual(actResolver.missing,[1])
 })
 
-test('subscription.subscribe validates and applies draft.episodeFilter',async()=>{
+test('subscription sends qB a title rule for watched ranges and leaves unrestricted rules alone',async()=>{
   const plan={key:'4058-1230',url:'https://mikanani.me/RSS/Bangumi?bangumiId=4058&subgroupid=1230'}
   const makeMocks=()=>{
     const rules={}, posted=[]
@@ -125,7 +125,7 @@ test('subscription.subscribe validates and applies draft.episodeFilter',async()=
     return {rules,posted,get,post}
   }
 
-  for(const bad of ['abc','9','-12','9-12-15','12345-','12-5',123]){
+  for(const bad of ['abc','9','-12','9-12-15','12345-','12-5','0-','10-0',123]){
     const m=makeMocks()
     await assert.rejects(
       ()=>subscription.subscribe(plan,'新规则',m.get,m.post,{include:'1080p',exclude:'',episodeFilter:bad}),
@@ -133,12 +133,75 @@ test('subscription.subscribe validates and applies draft.episodeFilter',async()=
     )
   }
 
-  for(const [input,expected] of [['9-','9-'],[' 9-12 ','9-12'],['',''],[undefined,'']]){
+  for(const input of ['9-',' 9-12 ','',undefined]){
     const m=makeMocks()
     const status=await subscription.subscribe(plan,'新规则',m.get,m.post,{include:'1080p',exclude:'HEVC',episodeFilter:input})
     assert(status.includes('已关联'))
-    assert.equal(m.rules['新规则'].episodeFilter,expected)
-    assert.deepEqual(m.rules['新规则'].affectedFeeds,[plan.url])
+    const rule=m.rules['新规则']
+    assert.equal(rule.episodeFilter,'')
+    assert.deepEqual(rule.affectedFeeds,[plan.url])
+    assert.equal(rule.useRegex,Boolean(input))
+    if(input){
+      const ok=new RegExp(rule.mustContain,'i')
+      assert(!ok.test('示例 [08][1080p]'))
+      assert(ok.test('示例 [09][1080p]'))
+      assert(ok.test('示例 [12][1080p]'))
+      assert.equal(ok.test('示例 [13][1080p]'),input==='9-')
+    }else{
+      assert.equal(rule.mustContain,'1080p')
+      assert.equal(rule.mustNotContain,'HEVC')
+    }
   }
+})
+
+test('watched cutoff matches common fansub formats and ignores ambiguous titles, packs and extras',()=>{
+  const ok=episodes.rssPreview('简日 1080p','合集','6-')
+  const title=s=>'[星空字幕组] 示例 '+s+' [简日 1080P]'
+  for(const tag of ['- 06','[06]','【06】','第六季 第 6 话','07話','EP.08','S02E09','1x10','[11v2]','12','[100]','[06] [AAC 2.0]']){
+    assert(ok(title(tag)),tag)
+  }
+  for(const tag of ['- 05','第5集','[05v2]','S02E05 [17]','[05][1080]','合集 [07]','[01-12]','[06-12]','[SP06]','OVA 08','[6.5]','[1080p]','[2026]','S00E07','']){
+    assert(!ok(title(tag)),tag)
+  }
+  assert(!ok('[星空字幕组] 示例 - 06 [繁日 1080p]'))
+  assert(!ok('[星空字幕组] 示例 - 06 [简日 720p]'))
+  const literal=episodes.rssPreview('A+B H.265 (GB)','v2 修正','6-')
+  assert(literal('示例 [06] (GB) H.265 A+B v2'))
+  assert(!literal('示例 [06] (GB) H.265 A+B v2 修正'))
+  assert(!literal('示例 [06] (GB) Hx265 A+B'))
+  assert(!literal('示例 [06] (GB) H.265 AAB'))
+  for(const start of [2,6,9,10,18,99,100,109,999,1000,1234]){
+    const matches=episodes.rssPreview('','',start+'-')
+    for(const n of [1,start-1,start,start+1,1500]){
+      assert.equal(matches('示例 ['+String(n).padStart(4,'0')+']'),n>=start,start+' vs '+n)
+    }
+  }
+})
+
+test('legacy repair needs consent and rejects a changed or shared rule without rewriting it',async()=>{
+  const url='https://mikanani.me/RSS/Bangumi?bangumiId=4058&subgroupid=1230'
+  const rule={enabled:true,affectedFeeds:[url],episodeFilter:'6-',mustContain:'简日 1080p',mustNotContain:'合集',savePath:'custom'}
+  const plan={key:'4058-1230',url,choices:[{name:'旧规则',episode:'6-',include:'简日 1080p',exclude:'合集',repairable:true}]}
+  const rules={'旧规则':rule}, writes=[]
+  const get=async route=>({
+    'app/preferences':{rss_processing_enabled:true,rss_auto_downloading_enabled:true},
+    'rss/items':{demo:{url}},'rss/rules':rules
+  })[route]
+  const post=async(route,{ruleName,ruleDef})=>{writes.push(route);rules[ruleName]=JSON.parse(ruleDef)}
+  const apply=repair=>subscription.subscribe(plan,'旧规则',get,post,undefined,repair)
+  await apply(false)
+  rule.affectedFeeds.push('https://example.invalid/rss')
+  await assert.rejects(apply(true),/已改变/)
+  rule.affectedFeeds.pop()
+  rule.episodeFilter='7-'
+  await assert.rejects(apply(true),/已改变/)
+  rule.episodeFilter='6-'
+  assert.equal(writes.length,0)
+  assert.match(await apply(true),/已修复/)
+  assert.deepEqual(writes,['rss/setRule'])
+  assert.equal(rules['旧规则'].savePath,'custom')
+  assert.deepEqual(rules['旧规则'].affectedFeeds,[url])
+  assert.equal(rules['旧规则'].useRegex,true)
+  assert.equal(rules['旧规则'].episodeFilter,'')
 })
 

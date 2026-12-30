@@ -954,6 +954,21 @@ textarea.inp { min-height: 76px; resize: vertical; }
   flex: 1 0 auto;
   max-width: 100%;
 }
+.lib-actions .btn[data-play]:has(.resume-at) {
+  container: resume / inline-size;
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  padding-inline: 3px;
+  line-height: 1.12;
+  flex-wrap: wrap;
+  place-content: center;
+  column-gap: 4px;
+}
+.resume-at { font-variant-numeric: tabular-nums; }
+@container resume (max-width: 146px) {
+  .play-symbol, .resume-at span { display: none; }
+}
 .lib-actions [data-act="findRes"].btn {
   color: var(--brand-t);
   background: var(--brand-soft);

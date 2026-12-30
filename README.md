@@ -4,15 +4,15 @@
 
 # 追番本
 
-**v3.2.2 · Windows 轻量级本地追番管理、下载追踪与自动同步桌面应用**
+**v3.2.4 · Windows 轻量级本地追番管理、下载追踪与自动同步桌面应用**
 
 *by 风之语、有心*
 
 [![Windows x64](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-087e72?style=flat-square)](#快速上手)
-[![Installer](https://img.shields.io/badge/安装包-约%2094%20MB（内置便携%20qB）-10b981?style=flat-square)](https://github.com/Tokita233/zhuifanben/releases)
+[![Installer](https://img.shields.io/badge/安装包-约%20125%20MiB（内置便携%20qB）-10b981?style=flat-square)](https://github.com/Tokita233/zhuifanben/releases)
 [![License](https://img.shields.io/badge/License-MIT-3b82f6?style=flat-square)](LICENSE)
 
-[**下载最新安装包**](https://github.com/Tokita233/zhuifanben/releases) · [**观看介绍片**](#今晚追什么) · [**界面预览**](#界面预览) · [**快速上手**](#快速上手) · [**常见问题**](#常见问题-faq) · [**更新日志**](#更新日志)
+[**下载最新安装包**](https://github.com/Tokita233/zhuifanben/releases) · [**观看介绍片**](#今晚追什么) · [**界面预览**](#界面预览) · [**快速上手**](#快速上手) · [**RSS 与 BT 图文手册**](docs/rss-help.md) · [**常见问题**](#常见问题-faq) · [**更新日志**](#更新日志)
 
 </div>
 
@@ -57,7 +57,7 @@
 
 ## 核心特性
 
-- **开箱即用，告别繁琐配置**：安装包约 **94 MB**，内置便携版 **qBittorrent 5.3.1**（已预配独立随机凭据、本机免登录 Web UI、自动关闭更新弹窗与 RSS 自动下载）；自动识别本机已装播放器与系统代理（**仅代理 RSS 与元信息，BT 下载始终直连**）。
+- 安装包约 **125 MiB**，内置便携版 **qBittorrent 5.3.1**。新安装时预设本机 Web UI，启用 RSS 阅读和自动下载功能，关闭更新检查。实际下载哪些版本由订阅规则决定。
 - **智能番剧识别与集数匹配引擎 2.0**：
   - 统一本地文件扫描、资源搜索、RSS 订阅与 qB 任务解析，内置零依赖繁简及日文新字体搜索折叠表（`氷の城壁`、`薬屋のひとりごと`、`彈珠汽水瓶裡的千歲同學` 等中/日/英/罗马音无缝互通）。
   - 自动处理第 2 季 / Part 2 / 第 2 クール 的连续编号溢出、区分显式 `S02E13` 与普通连号、识别 `v2/修正版/REPACK` 洗版以及 `SP/OVA/合集` 边界。
@@ -72,21 +72,25 @@
 
 ## 快速上手
 
-1. **下载安装**：前往 [Releases](https://github.com/Tokita233/zhuifanben/releases) 下载 `追番本-3.2.2-win-x64-安装-含qB.exe` 运行安装。
+1. 前往 [Releases](https://github.com/Tokita233/zhuifanben/releases) 下载对应版本名称中带「Setup-with-qB」的 Windows x64 安装包并运行。
    - 向导会自动检测本机是否有 D 盘（无 D 盘时默认使用 `Videos\Anime`）、检测本机播放器与已有 qBittorrent；首次使用建议保持勾选「安装内置便携版 qBittorrent」。
    - 系统需要 Windows 10 / 11 64 位与 Microsoft Edge WebView2 运行时（Win11 及更新过的 Win10 通常已自带）。
 2. **加入想追的番剧**：
    - 在 **「新番表」** 直接点「追番」；或点右上角 **「+ 添加番剧」** 中文搜索老番、剧场版。
 3. **搜索下载 / 订阅 RSS → 点击播放**：
-   - 在番剧卡片或侧栏点 **「搜索下载资源」**，可单集用 qB 下载，或点 **「整部订阅 RSS」** 后续自动追更。
+   - 从番剧卡片「找资源」或侧栏「搜索下载资源」进入。只下一集就点「用 qB 下载」。想自动追更，点「整部订阅 RSS」，选字幕组和「订阅并自动下载」，核对版本与旧集范围后确认。
    - 下一话下载完成后，卡片主按钮会自动切换为 **「▶ 播放第 X 话」**，点击即可唤起播放器。
 
 ## 常见问题 (FAQ)
 
+[四步追番长图](docs/screenshots/rss-quick.png) · [在线图文手册](docs/rss-help.md) · [下载离线手册](https://github.com/Tokita233/zhuifanben/releases/download/v3.2.4/Zhuifanben-3.2.4-Guide.html)
+
+[qB 连不上](docs/rss-help.md#c01) · [找不到 RSS 按钮](docs/rss-help.md#c05) · [已订阅却没下载](docs/rss-help.md#d01) · [跳过已看后没任务](docs/rss-help.md#d02) · [代理设置](docs/rss-help.md#n02) · [下载没速度](docs/rss-help.md#e01) · [下载完找不到](docs/rss-help.md#e02)
+
 <details>
 <summary><b>1. Windows Defender / SmartScreen 提示「已保护你的电脑」怎么办？</b></summary>
 
-开源个人项目未购买商业 EV 代码签名证书，首次运行安装包时 Windows 可能会弹出蓝色 SmartScreen 提示。点击 **「更多信息」→「仍要运行」** 即可。你也可以用 PowerShell 运行 `Get-FileHash 追番本-3.2.2-win-x64-安装-含qB.exe -Algorithm SHA256` 对照 Release 页面的 `SHA256SUMS.txt` 核验文件完整性。
+首次运行未签名的安装包时，Windows 可能会显示 SmartScreen 提示。先核对下载来源，再用 PowerShell 运行 `Get-FileHash Zhuifanben-3.2.4-win-x64-Setup-with-qB.exe -Algorithm SHA256`，将文件名换成实际下载的版本，对照同一版本的 `SHA256SUMS.txt` 核验文件完整性。
 </details>
 
 <details>
@@ -110,7 +114,7 @@
 <details>
 <summary><b>4. 本机已经装过 qBittorrent，需要再装内置版吗？</b></summary>
 
-**不需要。** 安装向导检测到本机已有 qBittorrent 时会自动取消勾选内置版。你只需在自己的 qB 中开启 Web UI（默认 `http://127.0.0.1:8080`），若设置了账号密码则在追番本「设置 → 下载与播放」填写即可；若想隔离追番任务，也可手动勾选安装便携版并换用其他端口（如 `8085`）。
+**不需要。** 在已有的 qB 中启用 Web UI，核对实际端口。需要登录时，在追番本「设置 → 下载与播放」勾选「允许局域网 qBittorrent」才会显示账号密码栏。本机地址可以保持不变。要自动追更，还需检查 [qB 的 RSS 开关和规则](docs/rss-help.md#c06)。
 </details>
 
 <details>
@@ -123,10 +127,19 @@
 <details>
 <summary><b>6. 为什么我开了代理/梯子，搜番或 RSS 还是连不上？</b></summary>
 
-打开「设置 → 下载与播放」点击 **「同步系统代理到 qB」**，追番本会自动读取当前 Windows 系统代理并只应用到 qB 的 RSS 与常规请求（**BT 流量保持直连，不消耗代理流量**）。也可以在「设置 → 关于与诊断」点「测试连接」逐项排查各数据源连通性。
+先到「设置 → 关于与诊断 → 资源站点 → 测试连接」看具体失败的站点。如果追番本能搜、本机 qB 刷新订阅失败，再检查「设置 → 下载与播放 → 同步代理」。同步会改动 qB 的代理设置。VPN、TUN 或路由器仍可能影响实际流量，详见 [代理设置与恢复](docs/rss-help.md#n03)。
 </details>
 
 ## 更新日志
+
+### 3.2.4
+
+- 追更卡片和选集按钮显示具体话数。播放位置达到 3 分钟、还没看完时才显示「继续」和时间，短暂试播不再影响同一话的版本优先级。
+
+### 3.2.3
+
+- 修复勾选「跳过已看」后 qB 没有创建任务的问题。新规则按发布标题识别单集，支持 `- 06`、`[06]`、`第 6 话` 和 `S02E06` 等写法，预览和下载使用同一套条件。
+- 旧版单独关联一个订阅源的普通规则可以在「管理订阅 → 关联已有 qB 规则」中确认修复。升级不会自动修改现有规则。[操作步骤](docs/rss-help.md#d02)
 
 ### 3.2.2
 - **修复大番剧库启动偶发卡死（双向管道死锁）**：

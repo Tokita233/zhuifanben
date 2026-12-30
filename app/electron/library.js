@@ -460,7 +460,7 @@ module.exports.rss=async function(hash,confirm,hint){
         await r.body?.cancel().catch(()=>{})
         if(!r.ok)throw Error('qB 未接受 '+route+' 请求（HTTP '+r.status+'）。')
       }
-      return {status:await subscription.subscribe(entry.plan,confirm.rule,qb,post,confirm.draft)}
+      return {status:await subscription.subscribe(entry.plan,confirm.rule,qb,post,confirm.draft,confirm.repair===true)}
     }finally{writing=false;feedTime=0}
   }catch(e){return {error:/[一-龥]/.test(e.message)?e.message:confirm?'无法确认订阅结果，请检查 qB 的 RSS 列表。':'未能读取蜜柑订阅，请检查 qB 连接或换一条蜜柑资源。'}}
 }

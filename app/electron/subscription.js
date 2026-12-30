@@ -85,25 +85,24 @@ async function preview(hash,get,hint){
   if(!plan)throw Error('无法读取蜜柑番剧信息，请稍后重试。')
   const existing=urls.find(u=>identity(u)===plan.key)
   const choices=Object.entries(rules).filter(([,r])=>r.enabled).map(([name,r])=>({
-    name,regex:r.useRegex,smart:r.smartFilter,ignore:r.ignoreDays,linked:applies(r,existing||plan.url),include:r.mustContain,exclude:r.mustNotContain,episode:r.episodeFilter
+    name,regex:r.useRegex,smart:r.smartFilter,ignore:r.ignoreDays,linked:applies(r,existing||plan.url),include:r.mustContain,exclude:r.mustNotContain,episode:r.episodeFilter,
+    repairable:canRepair(r,existing)
   }))
   const entries=apiEntries?.length?apiEntries:await releases(existing||plan.url,existing,get).catch(()=>[])
   return {...plan,existing:!!existing,choices,entries,names:Object.keys(rules)}
 }
-async function subscribe(plan,name,get,post,draft){
-  let episodeFilter=''
+function canRepair(rule,url){
+  return Boolean(url&&rule.enabled&&!rule.useRegex&&!rule.smartFilter&&/^[1-9]\d{0,3}-$/.test(rule.episodeFilter)
+    &&rule.affectedFeeds?.length===1&&applies(rule,url)
+    &&[rule.mustContain,rule.mustNotContain].every(v=>typeof v==='string'&&v.length<=160&&!/[?*|\[\]]/.test(v)))
+}
+async function subscribe(plan,name,get,post,draft,repair=false){
+  let filter
   if(draft){
     if(typeof name!=='string'||!name.trim()||name.length>64||name!==name.trim()||/[\\/\x00-\x1f]/.test(name)
       ||[draft.include,draft.exclude].some(v=>typeof v!=='string'||v.length>160||/[?*|\[\]]/.test(v)))throw Error('请检查规则名称和关键词。')
-    if(draft.episodeFilter!=null){
-      if(typeof draft.episodeFilter!=='string')throw Error('请检查起始集数设置。')
-      episodeFilter=draft.episodeFilter.trim()
-      if(!/^(?:\d{1,4}-(?:\d{1,4})?)?$/.test(episodeFilter))throw Error('请检查起始集数设置。')
-      if(episodeFilter){
-        const [start,end]=episodeFilter.split('-')
-        if(end&&Number(end)<Number(start))throw Error('请检查起始集数设置。')
-      }
-    }
+    if(draft.episodeFilter!=null&&typeof draft.episodeFilter!=='string')throw Error('请检查起始集数设置。')
+    filter=episodes.rssRule(draft.include.trim(),draft.exclude.trim(),draft.episodeFilter?.trim())
   }
   const pref=await get('app/preferences')
   if(!pref.rss_processing_enabled||name&&!pref.rss_auto_downloading_enabled)
@@ -113,13 +112,16 @@ async function subscribe(plan,name,get,post,draft){
     const rules=await get('rss/rules')
     if(creating){
       if(Object.keys(rules).some(n=>n.toLowerCase()===name.toLowerCase()))throw Error('已有同名规则，请换个名字。')
-      return {enabled:true,mustContain:draft.include.trim(),mustNotContain:draft.exclude.trim(),useRegex:false,episodeFilter,affectedFeeds:[]}
+      return {enabled:true,...filter,affectedFeeds:[]}
     }
     if(!Object.hasOwn(rules,name)||!rules[name].enabled||!Array.isArray(rules[name].affectedFeeds))throw Error('所选规则已改变，请重新打开订阅。')
     return rules[name]
   }
+  const original=repair&&plan.choices?.find(c=>c.name===name&&c.repairable)
+  if(repair&&(!original||draft))throw Error('请重新选择要修复的旧版规则。')
   if(name)await read(draft)
   let url=await find()
+  if(repair&&!url)throw Error('订阅已改变，请重新打开订阅。')
   if(!url){
     try{await post('rss/addFeed',{url:plan.url,path:''})}
     catch(e){if(!await find())throw e}
@@ -128,13 +130,19 @@ async function subscribe(plan,name,get,post,draft){
   }
   if(!name)return '已订阅整部番，未添加下载规则。'
   const rule=await read(draft)
-  if(applies(rule,url))return '已订阅，规则「'+name+'」已关联。'
-  const updated={...rule,affectedFeeds:[...rule.affectedFeeds,url]}
+  if(repair){
+    if(!canRepair(rule,url)||original.include!==rule.mustContain||original.exclude!==rule.mustNotContain||original.episode!==rule.episodeFilter)
+      throw Error('所选规则已改变，请重新打开订阅。')
+    filter=episodes.rssRule(original.include,original.exclude,original.episode)
+  }else if(applies(rule,url))return '已订阅，规则「'+name+'」已关联。'
+  const updated=repair?{...rule,...filter}:{...rule,affectedFeeds:[...rule.affectedFeeds,url]}
   try{
     await post('rss/setRule',{ruleName:name,ruleDef:JSON.stringify(updated)})
     const saved=await read()
     if(!updated.affectedFeeds.every(u=>applies(saved,u)))throw Error('请检查 qB 规则。')
+    if(filter?.useRegex&&Object.keys(filter).some(k=>saved[k]!==filter[k]))throw Error('请核对 qB 中的跳过已看条件。')
   }catch(e){throw Error('已订阅，关联规则未确认。'+e.message)}
+  if(repair)return '已修复「'+name+'」的跳过已看条件。'
   return '已订阅整部番，已关联「'+name+'」。'
 }
 module.exports={preview,subscribe,parse}

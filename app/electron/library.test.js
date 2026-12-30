@@ -88,6 +88,17 @@ console.log('停更期按钮状态检查通过')
 const test=require('node:test'),os=require('node:os'),http=require('node:http')
 const lib=require('./library')
 
+test('resume starts at three minutes and stops at the configured watched threshold',()=>{
+  const resume=(seconds,ratio=.2,watched=.9)=>episodes.canResume({seconds,ratio},watched)
+  assert.equal(episodes.canResume(undefined,.9),false)
+  for(const seconds of [undefined,NaN,Infinity,-1,0,1,179.99])assert.equal(resume(seconds),false)
+  assert.equal(resume(180),true)
+  assert.equal(resume(181,0),false)
+  assert.equal(resume(756,.89),true)
+  assert.equal(resume(756,.9),false)
+  assert.equal(resume(756,.8,.8),false)
+})
+
 test('episodes.parseFile unified patterns and library.parse delegation',()=>{
   for(const [input,expected] of [
     ['[Group] 某番剧 第05話 [1080p].mkv',{series:'某番剧',ep:5}],

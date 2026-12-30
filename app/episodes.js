@@ -102,6 +102,49 @@ const episodes=(()=>{
     const matches=v=>v.toLowerCase().split('|').some(part=>part.trim().split(/\s+/).every(word=>lower.includes(word)))
     return (!rule.include||matches(rule.include))&&(!rule.exclude||!matches(rule.exclude))
   }
+  // qB's episodeFilter only understands season-qualified episodes. Compile the
+  // numeric interval into a title rule shared by the preview (JS) and qB (PCRE).
+  function atLeast(n){
+    const digits=String(n), alternatives=[digits]
+    for(let i=0;i<digits.length;i++){
+      const next=Number(digits[i])+1,rest=digits.length-i-1
+      if(next<=9)alternatives.push(digits.slice(0,i)+(next===9?'9':'['+next+'-9]')+'[0-9]'.repeat(rest))
+    }
+    if(digits.length<4)alternatives.push('[1-9][0-9]{'+digits.length+',3}')
+    return '(?:'+alternatives.join('|')+')'
+  }
+  function rssRule(include,exclude,range){
+    if(!range)return {mustContain:include,mustNotContain:exclude,useRegex:false,episodeFilter:''}
+    const bounds=typeof range==='string'&&/^(\d{1,4})-(\d{0,4})$/.exec(range)
+    if(!bounds||!Number(bounds[1])||(bounds[2]&&Number(bounds[2])<Number(bounds[1])))
+      throw Error('请检查起始集数设置。')
+    const start=Number(bounds[1]),end=Number(bounds[2])
+    // Non-regex qB keywords are literal AND terms, including in the exclusion field.
+    const terms=value=>value.trim().split(/\s+/).filter(Boolean)
+      .map(word=>'(?=.*'+word.replace(/[.*+?^{}()|[\]\\$]/g,'\\$&')+')').join('')
+    const limit=end&&end<9999?'(?!'+atLeast(end+1)+')':''
+    const markers=[
+      String.raw`S[0-9]{1,2}[ ._-]*EP?[ ._-]*|(?:^|[^a-z0-9])[0-9]{1,2}x`,
+      String.raw`(?:^|[^a-z0-9])(?:EP(?:ISODE)?|E|#)[ ._-]*|第\s*|[\[【]\s*|[\s_][-–—]\s*`,
+      String.raw`(?<![0-9.])(?=[0-9]{1,4}\s*[话話集])|[ _](?=[0-9]{1,4}(?:v[0-9]+)?\s*(?:[\[【(]|$))`
+    ]
+    const suffix=String.raw`(?:v[0-9]{1,2})?(?:完|END|FIN)?(?=[话話集\]】\s(\[【_]|$|\.(?![0-9]))`
+    const packRange=String.raw`(?:[\[【(（]|第|EP?|\s[-–—]\s*)\s*[0-9]{1,4}\s*[-~～〜–—至+&]\s*[0-9]{1,4}(?![0-9p])`
+    const avoid=[special.source,packWord.source,packRange,String.raw`S00?E[0-9]`].join('|')
+    const resolutionOrYear=String.raw`(?!(?:480|576|720|1080|1440|19[0-9]{2}|[2-9][0-9]{3})(?![0-9]))`
+    const token='(?:'+markers.join('|')+')0{0,3}'+resolutionOrYear
+    // Stop at the first episode so an old "S02E05 [17]" cannot pass via its total counter.
+    const first='(?:(?!'+token+'[1-9][0-9]{0,3}'+suffix+').)*'
+    const episode=first+token+limit+atLeast(start)+suffix
+    return {useRegex:true,episodeFilter:'',mustContain:'^'+terms(include)+'(?!.*(?:'+avoid+'))'+episode,
+      mustNotContain:exclude?'^'+terms(exclude):''}
+  }
+  function rssPreview(include,exclude,range){
+    if(!range)return title=>rssMatches(title,{include,exclude})
+    const rule=rssRule(include,exclude,range)
+    const yes=new RegExp(rule.mustContain,'i'),no=rule.mustNotContain&&new RegExp(rule.mustNotContain,'i')
+    return title=>yes.test(title)&&(!no||!no.test(title))
+  }
   // One parser for local files, search results, RSS articles and transfer names.
   // ep is the number printed on this release, absolute is a second explicit counter.
   function parseRelease(value){
@@ -313,6 +356,9 @@ const episodes=(()=>{
     const limit=Math.max(s.aired,s.g?.published||0,s.g?.order.at(-1)||0)
     return {exact,other,missing:r.ep>s.done&&!other&&(!limit||r.ep<=limit)}
   }
+  function canResume(play,watchedRatio){
+    return Number.isFinite(play?.seconds)&&play.seconds>=180&&play.ratio>0&&play.ratio<watchedRatio
+  }
   function position(play){
     const n=Math.max(0,Math.floor(play?.seconds||0))
     return Math.floor(n/60)+':'+String(n%60).padStart(2,'0')
@@ -321,6 +367,6 @@ const episodes=(()=>{
     if(!bytes)return ''
     return bytes>=1073741824?(bytes/1073741824).toFixed(2)+' GB':Math.round(bytes/1048576)+' MB'
   }
-  return {parseRelease,fileRelease,revision,resolver,hashEpisodes,resourceStatus,special,pack,describe,rssTokens,rssVersion,rssKeywords,rssMatches,number,parseFile,position,size}
+  return {parseRelease,fileRelease,revision,resolver,hashEpisodes,resourceStatus,special,pack,describe,rssTokens,rssVersion,rssKeywords,rssMatches,rssRule,rssPreview,number,parseFile,canResume,position,size}
 })()
 if(typeof module!=='undefined')module.exports=episodes

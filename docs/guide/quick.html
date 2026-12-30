@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>追番本 · 四步自动追番</title>
+<style>
+*{box-sizing:border-box}
+body,h1,h2,p{margin:0}
+body{font-family:"Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;width:900px;background:#e6f5ed;color:#163f39}
+main{padding:44px 50px 35px;background:radial-gradient(circle at 92% 6%,#fff2c6,transparent 23%),radial-gradient(circle at 5% 58%,#fffae8,transparent 42%),linear-gradient(135deg,#dbf6ec,#eff9f4 54%,#dff5ea)}
+header,.name,section,h2,footer{display:flex;align-items:center}
+header{justify-content:space-between}
+.name{font-size:30px;gap:11px;font-weight:800}
+.name img{width:46px}
+header small{color:#1d6b5e;font-weight:600;letter-spacing:3px;font-size:21px}
+h1{font-size:60px;line-height:1.25;letter-spacing:-2px;margin:24px 0 6px;font-weight:900}
+h1 span{color:#007463;position:relative;isolation:isolate}
+h1 span:after{content:"";position:absolute;left:0;right:0;bottom:5px;height:17px;background:#ffdb78;transform:rotate(-2deg);z-index:-1;border-radius:25% 8%}
+.sub{color:#3a635b;font-size:25px;margin:14px 0 29px}
+section{padding:20px 24px;gap:27px;background:#fffffff5;border-radius:30px;margin:19px 0;box-shadow:0 5px 0 #0e654c0a;border:1px solid #cde5db}
+.dragon{width:206px;height:206px;background:url(dragon.png) no-repeat 0 0 /200% 200%;flex:none}
+section:nth-of-type(2) .dragon{background-position:100% 0}
+section:nth-of-type(3) .dragon{background-position:0 100%}
+section:nth-of-type(4) .dragon{background-position:100% 100%}
+h2{gap:14px;font-size:37px;line-height:1.35;margin-bottom:13px;letter-spacing:-.6px}
+i{background:#007868;color:#fff;border-radius:50%;font:700 26px/44px system-ui;width:44px;text-align:center}
+p{font-size:26px;line-height:1.66;color:#34544e}
+strong{color:#006b5c;font-weight:750}
+mark{color:inherit;background:linear-gradient(transparent 62%,#ffeaaf 62%);font-weight:700}
+footer{margin:29px 0 2px;gap:14px;justify-content:center;font-size:24px;color:#155e50;font-weight:600}
+footer svg{width:31px;height:31px;flex:none}
+</style>
+</head>
+<body>
+<main>
+<header><div class="name"><img src="../../app/electron/assets/logo.svg" alt="">追番本</div><small>新手图解  /  Windows</small></header>
+<h1>四步搞定<span>新番自动下载</span></h1>
+<p class="sub">只想记进度？在「新番表」点一下「追番」就够了。</p>
+<section>
+<div class="dragon"></div>
+<div><h2><i>1</i>选好下载位置</h2>
+<p>打开 <strong>设置 → 下载与播放</strong>。<br>选好文件夹和播放器，点「测试连接」。<br>看到「qB 已连接」，点 <strong>保存路径</strong>。</p></div>
+</section>
+<section>
+<div class="dragon"></div>
+<div><h2><i>2</i>挑一部想追的番</h2>
+<p>在新番表点 <strong>追番</strong>，填好已看话数。<br>点 <strong>找资源 → 整部订阅 RSS</strong>，选字幕组。<br>只要一集？直接点「用 qB 下载」。</p></div>
+</section>
+<section>
+<div class="dragon"></div>
+<div><h2><i>3</i>选好版本，别下重了</h2>
+<p>选 <strong>订阅并自动下载</strong>，挑字幕和画质。<br>看完前 5 话？勾上 <strong>跳过已看</strong>。<br>确认从<mark>第 6 话</mark>开始，再点订阅。</p></div>
+</section>
+<section>
+<div class="dragon"></div>
+<div><h2><i>4</i>下好了，开看！</h2>
+<p>打开 <strong>本地库 → 订阅与下载</strong>。<br>在上方的「下载任务」看进度。<br>下完刷新本地库，回卡片点 <strong>播放</strong>。</p></div>
+</section>
+<footer><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="16" cy="16" r="13"/><path d="M16 15v8M16 9v1"/></svg>订好后可以关追番本。下载器 qB 要开着，电脑别休眠。</footer>
+</main>
+</body>
+</html>
