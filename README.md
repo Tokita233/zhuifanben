@@ -12,7 +12,7 @@
 [![Installer](https://img.shields.io/badge/安装包-约%20125%20MiB（内置便携%20qB）-10b981?style=flat-square)](https://github.com/Tokita233/zhuifanben/releases)
 [![License](https://img.shields.io/badge/License-MIT-3b82f6?style=flat-square)](LICENSE)
 
-[**下载最新安装包**](https://github.com/Tokita233/zhuifanben/releases) · [**观看介绍片**](#今晚追什么) · [**界面预览**](#界面预览) · [**快速上手**](#快速上手) · [**RSS 与 BT 图文手册**](docs/rss-help.md) · [**常见问题**](#常见问题-faq) · [**更新日志**](#更新日志)
+[**下载最新安装包**](https://github.com/Tokita233/zhuifanben/releases) · [**观看介绍片**](#今晚追什么) · [**界面预览**](#界面预览) · [**快速上手**](#快速上手) · [**在线图文手册**](https://zhuifanben-guide.zin0c.chatgpt.site/) · [**常见问题**](#常见问题-faq) · [**更新日志**](#更新日志)
 
 </div>
 
@@ -83,9 +83,9 @@
 
 ## 常见问题 (FAQ)
 
-[四步追番长图](docs/screenshots/rss-quick.png) · [在线图文手册](docs/rss-help.md) · [下载离线手册](https://github.com/Tokita233/zhuifanben/releases/download/v3.2.4/Zhuifanben-3.2.4-Guide.html)
+[四步追番长图](docs/screenshots/rss-quick.png) · [在线图文手册](https://zhuifanben-guide.zin0c.chatgpt.site/) · [下载离线手册](https://github.com/Tokita233/zhuifanben/releases/download/v3.2.4/Zhuifanben-3.2.4-Guide.html)
 
-[qB 连不上](docs/rss-help.md#c01) · [找不到 RSS 按钮](docs/rss-help.md#c05) · [已订阅却没下载](docs/rss-help.md#d01) · [跳过已看后没任务](docs/rss-help.md#d02) · [代理设置](docs/rss-help.md#n02) · [下载没速度](docs/rss-help.md#e01) · [下载完找不到](docs/rss-help.md#e02)
+[qB 连不上](https://zhuifanben-guide.zin0c.chatgpt.site/#c01) · [找不到 RSS 按钮](https://zhuifanben-guide.zin0c.chatgpt.site/#c05) · [已订阅却没下载](https://zhuifanben-guide.zin0c.chatgpt.site/#d01) · [跳过已看后没任务](https://zhuifanben-guide.zin0c.chatgpt.site/#d02) · [代理设置](https://zhuifanben-guide.zin0c.chatgpt.site/#n02) · [下载没速度](https://zhuifanben-guide.zin0c.chatgpt.site/#e01) · [下载完找不到](https://zhuifanben-guide.zin0c.chatgpt.site/#e02)
 
 <details>
 <summary><b>1. Windows Defender / SmartScreen 提示「已保护你的电脑」怎么办？</b></summary>
@@ -114,7 +114,7 @@
 <details>
 <summary><b>4. 本机已经装过 qBittorrent，需要再装内置版吗？</b></summary>
 
-**不需要。** 在已有的 qB 中启用 Web UI，核对实际端口。需要登录时，在追番本「设置 → 下载与播放」勾选「允许局域网 qBittorrent」才会显示账号密码栏。本机地址可以保持不变。要自动追更，还需检查 [qB 的 RSS 开关和规则](docs/rss-help.md#c06)。
+**不需要。** 在已有的 qB 中启用 Web UI，核对实际端口。需要登录时，在追番本「设置 → 下载与播放」勾选「允许局域网 qBittorrent」才会显示账号密码栏。本机地址可以保持不变。要自动追更，还需检查 [qB 的 RSS 开关和规则](https://zhuifanben-guide.zin0c.chatgpt.site/#c06)。
 </details>
 
 <details>
@@ -127,7 +127,7 @@
 <details>
 <summary><b>6. 为什么我开了代理/梯子，搜番或 RSS 还是连不上？</b></summary>
 
-先到「设置 → 关于与诊断 → 资源站点 → 测试连接」看具体失败的站点。如果追番本能搜、本机 qB 刷新订阅失败，再检查「设置 → 下载与播放 → 同步代理」。同步会改动 qB 的代理设置。VPN、TUN 或路由器仍可能影响实际流量，详见 [代理设置与恢复](docs/rss-help.md#n03)。
+先到「设置 → 关于与诊断 → 资源站点 → 测试连接」看具体失败的站点。如果追番本能搜、本机 qB 刷新订阅失败，再检查「设置 → 下载与播放 → 同步代理」。同步会改动 qB 的代理设置。VPN、TUN 或路由器仍可能影响实际流量，详见 [代理设置与恢复](https://zhuifanben-guide.zin0c.chatgpt.site/#n03)。
 </details>
 
 ## 更新日志
@@ -139,7 +139,7 @@
 ### 3.2.3
 
 - 修复勾选「跳过已看」后 qB 没有创建任务的问题。新规则按发布标题识别单集，支持 `- 06`、`[06]`、`第 6 话` 和 `S02E06` 等写法，预览和下载使用同一套条件。
-- 旧版单独关联一个订阅源的普通规则可以在「管理订阅 → 关联已有 qB 规则」中确认修复。升级不会自动修改现有规则。[操作步骤](docs/rss-help.md#d02)
+- 旧版单独关联一个订阅源的普通规则可以在「管理订阅 → 关联已有 qB 规则」中确认修复。升级不会自动修改现有规则。[操作步骤](https://zhuifanben-guide.zin0c.chatgpt.site/#d02)
 
 ### 3.2.2
 - **修复大番剧库启动偶发卡死（双向管道死锁）**：

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 
 const path = name => resolve(import.meta.dirname, name)
 const read = name => readFileSync(path(name), 'utf8').replaceAll('\r\n', '\n').trim()
-const data = (name, type = 'png') => 'data:image/' + type + ';base64,' + readFileSync(path(name)).toString('base64')
+const data = (name, type = 'png') => 'data:image/' + type + ';base64,' + (type === 'svg+xml' ? Buffer.from(readFileSync(path(name),'utf8').replaceAll('\r\n','\n')) : readFileSync(path(name))).toString('base64')
 const escape = s => s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
 const inline = s => escape(s)
   .replace(/`([^`]+)`/g, '<code>$1</code>')
@@ -23,7 +23,7 @@ assert.deepEqual(steps,['b01','b02','b03','b04'])
 assert.equal(ids.length, new Set(ids).size)
 assert.equal(ids[4],'index')
 for (const [,id] of md.matchAll(/\]\(#(\w+)\)/g)) assert(ids.includes(id), id)
-for (const [,id] of read('../../README.md').matchAll(/rss-help\.md#(\w+)/g)) assert(ids.includes(id), id)
+for (const [,id] of read('../../README.md').matchAll(/(?:rss-help\.md|zhuifanben-guide\.zin0c\.chatgpt\.site\/)#(\w+)/g)) assert(ids.includes(id), id)
 
 const link = (id, text) => `<a href="#${id}">${escape(text)}</a>`
 const shortCuts = {
