@@ -23,7 +23,7 @@ assert.deepEqual(steps,['b01','b02','b03','b04'])
 assert.equal(ids.length, new Set(ids).size)
 assert.equal(ids[4],'index')
 for (const [,id] of md.matchAll(/\]\(#(\w+)\)/g)) assert(ids.includes(id), id)
-for (const [,id] of read('../../README.md').matchAll(/(?:rss-help\.md|zhuifanben-guide\.zin0c\.chatgpt\.site\/)#(\w+)/g)) assert(ids.includes(id), id)
+for (const [,id] of read('../../README.md').matchAll(/(?:rss-help\.md|tokita233\.github\.io\/zhuifanben\/)#(\w+)/g)) assert(ids.includes(id), id)
 
 const link = (id, text) => `<a href="#${id}">${escape(text)}</a>`
 const shortCuts = {
